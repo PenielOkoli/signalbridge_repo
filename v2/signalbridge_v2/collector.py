@@ -39,6 +39,7 @@ class Worker:
         self.transport, self.keep = transport, keep
         self.blocked = self.next_call = 0
         self.due, self.failures = {}, {}
+        self.automatic = set()
         self.failed = False
 
     def request(self, kind, op, **options):
@@ -98,16 +99,17 @@ class Worker:
                 items[symbol] = feeds.ticker(meta[symbol],row,source)
         self.store.ticks(self.venue,kind,items,now,now-start)
 
-    def detail(self, ident, meta, job):
+    def detail(self, ident, meta, job, research=False):
         kind = meta["kind"]
         now = clock()
         if job in public_http.FRAMES:
             step = public_http.FRAMES[job][0]
             edge = now//step*step
-            start = edge - (self.keep-1)*step
+            limit = min(self.keep,60) if research else self.keep
+            start = edge - (limit-1)*step
             with self.store.db() as db:
                 have = {r[0] for r in db.execute(
-                    "SELECT t FROM candles WHERE id=? AND frame=? AND complete AND t>=?",
+                    "SELECT t FROM candles WHERE id=? AND frame=? AND complete AND available IS NOT NULL AND t>=?",
                     (ident,job,start))}
             if meta.get("listed"):
                 start = max(start,min(edge,meta["listed"]//step*step))
@@ -117,6 +119,9 @@ class Worker:
             if not rows:
                 raise ValueError
             self.store.bars(ident,job,rows)
+            if research and edge-step not in have and not any(
+                    r[0]==edge-step and r[-1] for r in rows):
+                return False
         else:
             body = self.request(kind,job,symbol=meta["symbol"])
             result = feeds.detail(meta,job,body)
@@ -125,6 +130,7 @@ class Worker:
                            (ident,job,dump(result),clock()))
                 if job=="book":
                     db.execute("DELETE FROM demand WHERE id=? AND frame='book'",(ident,))
+        return True
 
     def cycle(self, once=False):
         wanted = {}
@@ -135,17 +141,48 @@ class Worker:
                 wanted[ident,frame] = meta
                 if self.venue=="MEXC" and kind=="perp" and frame=="1h":
                     wanted[ident,"funding"] = meta
+        # Explicit user demand shares job keys but always takes precedence.
+        research = set()
+        for ident,meta,depth in self.store.scanner_jobs(self.venue,clock()):
+            tasks = ["5m","1h"]
+            if depth:
+                tasks.append("book")
+            if self.venue=="MEXC" and meta["kind"]=="perp":
+                tasks.append("funding")
+            for task in tasks:
+                if (ident,task) not in wanted:
+                    wanted[ident,task] = meta
+                    research.add((ident,task))
         # Oldest due job first. Recheck bulk deadlines between detail jobs.
         jobs = []
         for (ident,job),meta in wanted.items():
             key = meta["kind"],f"{ident}:{job}"
-            jobs.append((self.due.get(key,0),ident,job))
-        for _,ident,job in sorted(jobs):
+            if (ident,job) not in research and key in self.automatic:
+                self.automatic.discard(key)
+                if key not in self.failures and job in ("5m","1h"):
+                    self.due.pop(key,None)
+            jobs.append(((ident,job) in research,self.due.get(key,0),ident,job))
+        for auto,_,ident,job in sorted(jobs):
             meta = wanted[ident,job]
             gap = {"book":30,"funding":120,"1m":30,"5m":60,"15m":90,"1h":120,
                    "4h":180,"1d":300}[job]
-            ran = self.execute(meta["kind"],f"{ident}:{job}",gap,
-                               lambda:self.detail(ident,meta,job))
+            if auto:
+                # Once a frame has closed there is no need to poll it again before
+                # the next boundary. An open circuit still owns its retry schedule.
+                gap = {"book":300,"funding":300,"5m":120,"1h":600}[job]
+                if job in ("5m","1h"):
+                    seconds = public_http.FRAMES[job][0]//1000
+                    gap = seconds - int(time.time())%seconds + 2
+            key = meta["kind"],f"{ident}:{job}"
+            def collect():
+                nonlocal ready
+                ready = self.detail(ident,meta,job,auto)
+            ready = False
+            ran = self.execute(*key,gap,collect)
+            if auto and ran:
+                self.automatic.add(key)
+                if not ready:
+                    self.due[key] = time.monotonic()+60
             if ran is not None and not once:
                 break
 

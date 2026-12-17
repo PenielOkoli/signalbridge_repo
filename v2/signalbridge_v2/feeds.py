@@ -165,7 +165,9 @@ def catalog(fetch, venue, kind):
 def candles(meta, data, step, start, end, observed):
     contract = (meta["venue"], meta["kind"]) == ("MEXC","perp")
     if contract:
-        data = list(zip(*(data[k] for k in ("time","open","high","low","close","vol")),strict=True))
+        amounts = data.get("amount") or [None]*len(data["time"])
+        data = list(zip(*(data[k] for k in ("time","open","high","low","close","vol")),
+                        amounts,strict=True))
     if not isinstance(data, list):
         raise ValueError
     parsed = {}
@@ -180,7 +182,9 @@ def candles(meta, data, step, start, end, observed):
         volume = number(row[5])
         if contract:
             volume = multiply(volume, meta["multiplier"])
-        parsed[t] = (t,o,h,l,c,volume,t+step <= observed)
+        index = 7 if meta["venue"]=="MEXC" and not contract else 6
+        turnover = number(row[index]) if len(row)>index else None
+        parsed[t] = (t,o,h,l,c,volume,turnover,t+step <= observed)
     return parsed
 
 

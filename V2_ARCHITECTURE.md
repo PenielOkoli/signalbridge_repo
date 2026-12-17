@@ -1,4 +1,21 @@
-# SignalBridge AI V2 · Phase 2 architecture
+# SignalBridge AI V2 · Phase 3 architecture
+
+## Discovery boundary
+
+```text
+Optional public collector ────► market SQLite ◄─── scanner demand leases
+                                     │                       ▲
+                                     └──► offline scanner ───┘
+                                                 │
+                                                 ▼
+Owner session → authenticated FastAPI ───► research SQLite (read-only views)
+```
+
+The independent scanner launcher installs the CPython offline guard, acquires an OS file lock and runs one bounded scan at a time. It imports no public transport, collector, web app, identity service or V1 runtime. `scanner.py` reads the local universe and writes bounded collector demand. `discovery.py` calculates deterministic, decimal-safe observations. `research.py` owns time series, episode state, immutable snapshots and separate outcome records. Public network permissions remain exclusively in the opt-in collector.
+
+Only the existing owner-authorized request handler exposes GET `/discovery`. The current, historical and detail views share one navigation entry. They use `discovery_views.py`, local templates, the existing chart renderer and same-origin polling. Polls check expiry without renewing idle sessions. There is no HTTP scanner control endpoint. Refreshes neither trigger scans nor create collector demand. The original owner store and 32 MiB backup format remain unchanged.
+
+See [scanner tiers](SCANNER_SPEC.md), [scoring](DISCOVERY_SCORING.md), [research design](RESEARCH_EVALUATION.md) and [Phase 3 verification](PHASE_3_REPORT.md).
 
 V2 is a local, single-owner FastAPI application. It serves server-rendered HTML and a protected JSON status endpoint. SQLite stores identity and preferences separately from public market data. The dashboard starts no worker. There is no execution client, hosted AI adapter, Telegram client, external identity service or Next.js proxy.
 
@@ -108,4 +125,4 @@ Starting capital defaults to $100.00. Currency is USD, timezone is Africa/Lagos,
 | `Notifications` | Accept a notification for future delivery. |
 | `HistoricalBacktest` | Replay supplied observations with synthetic capital. |
 
-The contracts reserve boundaries for later review. The collector writes bulk public records separately from these future analysis contracts. See [the Phase 2 report](PHASE_2_REPORT.md) for test evidence and remaining work.
+The contracts reserve boundaries for later review. The Phase 3 scanner consumes richer time-indexed records independently of these small protocol declarations. No scoring output is wired to a trading or notification interface.

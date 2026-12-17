@@ -1,0 +1,123 @@
+{% macro when(t) %}{{ local_time(t//1000) if t else '—' }}{% endmacro %}
+<div id="market" class="discover">
+<div class="sync"><span>Research only · Scores measure interest, not probability of profit.</span>
+<span id="refresh-state" role="status">Refresh every 20s</span></div>
+{% if not summary %}
+  <section class="card"><h2>Waiting for the first scan</h2>
+  <p>Run the offline scanner from the v2 folder. The public collector supplies market history separately.</p>
+  <code class="command">.venv/Scripts/python.exe -B -m signalbridge_v2.scanner</code></section>
+{% elif detail %}
+  {% set x=detail.instrument %}
+  <a href="{{ link() }}">← Back to {{ tabs[tab] }}</a>
+  <section class="card">
+    <div class="eyebrow">{{ x.venue }} · {{ x.kind }} · {{ when(detail.as_of) }}</div>
+    <div class="title"><h2>{{ x.symbol }} · {{ detail.get('status','Baseline sample') }}</h2>
+      <b>{{ detail.get('direction','')|capitalize }} · {{ fmt(x.last) }} USDT</b></div>
+    <p>{{ 'Frozen observation' if history else 'Last assessment' }} · Scanner {{ detail.version }} · {{ detail.config }}</p>
+    <p>Listed {{ when(x.listed) }} · First seen here {{ when(x.seen) }}</p>
+    <p>Quote {{ when(x.source) }} · Received {{ when(x.received) }} · Live quotes are provisional.</p>
+    {% if now-detail.as_of>75000 %}<p class="loss">Historical evidence. Check current data before further research.</p>{% endif %}
+    {% if detail.metrics is defined %}
+      <div class="feed-grid">
+      {% for k,v in [('Discovery',fmt(detail.score,1,2) ~ '/100'),('Risk',detail.risk ~ '/100'),('Completeness',detail.completeness ~ '%'),('Priority',detail.priority)] %}
+        <div><small>{{ k }}</small><h2>{{ v }}</h2></div>
+      {% endfor %}
+      </div>
+      <p>{{ detail.metrics.structure or 'Awaiting completed bars' }} · Risk is the highest warning severity. Missing evidence earns no points.</p>
+      <div class="inputs">
+        {% for k,label in [('support','Supporting observations'),('contrary','Contradictory evidence'),('rejected','Reasons for rejection'),('invalidation','When to reassess')] %}
+        <div><h3>{{ label }}</h3>
+          {% for sentence in detail[k] %}<p>{{ sentence }}</p>{% else %}<p>None recorded.</p>{% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <h3>Risk indicators</h3>
+      {% for reason,severity in detail.risks.items() %}<p>{{ reason }} · {{ severity }}/100</p>{% else %}<p>No flags in available data.</p>{% endfor %}
+      <p>Missing or suspect · {% for k in detail.missing %}{{ labels.get(k,k|replace('_',' ')) }}{{ ', ' if not loop.last }}{% else %}None{% endfor %}</p>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Completed 5m candles</h2>
+    {% if bars %}
+      <div id="chart" data-bars="{{ bars|tojson|forceescape }}" data-step="300000">
+        <canvas tabindex="0" aria-label="Price and volume. Use arrows to inspect and plus or minus to zoom."></canvas>
+        <div class="tools"><output id="readout" class="grow"></output>
+        <button class="plain" data-scale="-1" aria-label="Zoom out">−</button>
+        <button class="plain" data-scale="1" aria-label="Zoom in">+</button></div>
+      </div>
+    {% else %}<p>No retained candles available at that time.</p>{% endif %}
+    <p>Only bars available at the assessment time are shown. Gaps are left blank.</p>
+  </section>
+  {% if detail.metrics is defined %}
+    <section class="card">
+      <h2>Score breakdown</h2>
+      <p>Threshold {{ detail.policy.threshold }}/100. Spot weights exclude positioning and are rescaled to 100. A dash means unavailable.</p>
+      {% set weights=detail.policy.weights %}
+      {% set names=['Participation','Momentum','Structure','Positioning','Liquidity','Confirmation','Emerging'] %}
+      <table><thead><tr><th>Component</th><th>Points</th><th>Maximum</th></tr></thead><tbody>
+      {% for k,value in detail.components.items() %}
+        <tr><th>{{ k }}</th><td>{{ fmt(value,1,2) }}</td><td>{{ (weights[names.index(k)]*100/(100-weights[3] if x.kind=='spot' else 100))|round(2) }}</td></tr>
+      {% endfor %}
+      </tbody></table>
+      <h3>Measured evidence</h3>
+      <p>Volume expansion sustained · {{ {true:'Yes',false:'No',none:'Unknown'}[detail.metrics.sustained] }}
+      · Consolidation · {{ {true:'Yes',false:'No',none:'Unknown'}[detail.metrics.consolidation] }}
+      · Compression · {{ {true:'Yes',false:'No',none:'Unknown'}[detail.metrics.compression] }}</p>
+      <dl>{% for key,label in labels.items() %}
+        <div><dt>{{ label }}</dt><dd>{{ fmt(detail.metrics.get(key),1,6) }}</dd></div>
+      {% endfor %}</dl>
+      <p>pp means percentage points. One basis point (bp) is 0.01%. Sampled moves use a prior quote 15–19 minutes earlier.</p>
+      <p>Open interest cannot identify who opened a position. Squeeze warnings are hypotheses. Price gaps do not establish arbitrage.</p>
+    </section>
+  {% endif %}
+  {% if history %}
+    <section class="card">
+      <h2>Subsequent observations</h2>
+      <p>Raw price changes from the observed quote. Up and down show sampled extremes when coverage permits. No fills, fees or trading returns.</p>
+      <div class="scroll"><table class="prices"><thead><tr><th>Minutes</th><th>Status</th><th>Observed</th><th>Move %</th><th>Up %</th><th>Down %</th></tr></thead>
+        <tbody>{% for o in outcomes %}<tr><td>{{ o.minutes }}</td><td>{{ o.state }}</td><td>{{ when(o.observed) }}</td>
+        {% for value in (o.movement,o.up,o.down) %}<td>{{ fmt(value,1,4) }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table></div>
+    </section>
+  {% endif %}
+{% else %}
+  <section class="card">
+    <div class="title"><h2>Scanner status</h2><span class="pill {{ 'stale' if late else 'fresh' }}">{{ 'Update overdue' if late else 'Recent scan' }}</span></div>
+    <p>Last scan {{ when(summary.completed) }} · {{ summary.duration_ms }} ms · v{{ summary.version }} · {{ summary.config }}</p>
+    <p>Counts describe the last scan. A stale quote leaves current tables even if the scanner has stopped.</p>
+    <div class="feed-grid">
+    {% for key,label in [('scanned','Instruments scanned'),('eligible','Eligible'),('shortlisted','Shortlisted'),('warming','Warming up'),('active','Active discoveries'),('high','High risk'),('invalid','Unavailable / invalid'),('completeness','Mean completeness')] %}
+      <div><small>{{ label }}</small><h2>{{ summary[key] if summary[key] is not none else '—' }}{{ '%' if key=='completeness' and summary[key] is not none }}</h2></div>
+    {% endfor %}
+    </div>
+    <p>Fresh coverage · {% for name,c in summary.coverage.items() %}{{ name }} {{ c[0] }}/{{ c[1] }}{{ ' · ' if not loop.last }}{% else %}No local quotes yet{% endfor %}</p>
+  </section>
+  <nav class="subnav" aria-label="Discovery views">
+    {% for key,label in tabs.items() %}<a href="/discovery?tab={{ key }}" {% if key==tab %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  </nav>
+  <section class="card">
+    <form class="filters" action="/discovery" method="get">
+      <input type="hidden" name="tab" value="{{ tab }}">
+      <label class="grow">Symbol<input name="q" value="{{ q }}" maxlength="40" placeholder="BTC"></label>
+      <label>Venue<select name="venue">{% for v in ('','Bybit','MEXC') %}<option value="{{ v }}" {% if v==venue %}selected{% endif %}>{{ v or 'Both' }}</option>{% endfor %}</select></label>
+      <label>Product<select name="kind">{% for k in ('','perp','spot') %}<option value="{{ k }}" {% if k==kind %}selected{% endif %}>{{ k or 'All' }}</option>{% endfor %}</select></label>
+      <label>Rank by<select name="sort">{% for k,label in sorts.items() %}<option value="{{ k }}" {% if k==sort %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+      <button>Apply</button>
+    </form>
+    <p>{{ 'Immutable observations and outcome tracking.' if history else 'Select a symbol for evidence. Only Active lists qualifying observations. Stale quotes are hidden.' }}</p>
+    {% if tab=='emerging' %}<p>This includes early local observations, recent listings and smaller trading markets. Market capitalization is unknown.</p>{% endif %}
+    {% if rows %}
+      <div class="scroll" tabindex="0"><table class="prices">
+        <thead><tr><th>Market</th><th>State</th><th>Direction</th><th>Interest /100</th><th>Risk /100</th><th>Coverage</th><th>Observed</th></tr></thead>
+        <tbody>{% for r in rows %}
+          <tr><td><a href="{{ link(uid=r.uid) }}"><b>{{ r.symbol }}</b></a><small>{{ r.venue }} · {{ r.kind }}</small></td>
+          <td>{{ r.state }}</td><td>{{ r.direction or '—' }}</td><td>{{ fmt(r.interest|string,1,2) if r.interest is not none else '—' }}</td>
+          <td class="{{ 'loss' if r.risk and r.risk>=65 }}">{{ r.risk if r.risk is not none else '—' }}</td>
+          <td>{{ r.coverage ~ '%' if r.coverage is not none else '—' }}</td><td>{{ when(r.moment) }}</td></tr>
+        {% endfor %}</tbody></table></div>
+      <div class="item">{% if page>1 %}<a href="{{ link(page=page-1) }}">← Previous</a>{% endif %}<span>Page {{ page }}</span>
+        {% if more %}<a href="{{ link(page=page+1) }}">Next →</a>{% endif %}</div>
+    {% else %}<p>No matching observations. Check fresh coverage and allow time for completed candles.</p>{% endif %}
+  </section>
+{% endif %}
+</div>

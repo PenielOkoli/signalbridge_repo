@@ -36,6 +36,14 @@ MIGRATIONS = (
         """CREATE TABLE details(id INTEGER REFERENCES instruments,job TEXT,payload TEXT,
            received INTEGER,PRIMARY KEY(id,job)) WITHOUT ROWID""",
     ),
+    (
+        "ALTER TABLE candles ADD COLUMN available INTEGER",
+        "ALTER TABLE candles ADD COLUMN turnover TEXT",
+        "ALTER TABLE instruments ADD COLUMN first_seen INTEGER",
+        "UPDATE instruments SET first_seen=updated",
+        """CREATE TABLE scanner_demand(id INTEGER PRIMARY KEY REFERENCES instruments,
+           until INTEGER NOT NULL, depth INTEGER NOT NULL)""",
+    ),
 )
 
 
@@ -138,6 +146,7 @@ class MarketStore:
                 VALUES(?,?,?,?,?,?) ON CONFLICT(venue,kind,symbol) DO UPDATE SET
                 active=excluded.active,meta=excluded.meta,updated=excluded.updated""",
                 [(venue,kind,s,x["active"],dump(x),now) for s,x in items.items()])
+            db.execute("UPDATE instruments SET first_seen=updated WHERE first_seen IS NULL")
 
     def universe(self, venue, kind):
         with self.db() as db:
@@ -175,13 +184,27 @@ class MarketStore:
             db.executemany("INSERT OR IGNORE INTO open_interest VALUES(?,?,?,?)",interest)
             return len(errors)
 
-    def bars(self, ident, frame, rows):
+    def bars(self, ident, frame, rows, available=None):
+        available = clock() if available is None else available
+        batch = []
+        for t,*values,done in rows:
+            if len(values)==5:
+                values.append(None)
+            batch.append((ident,frame,t,*[str(x) if x is not None else None for x in values],
+                          done,available))
         with self.db(True) as db:
-            db.executemany("""INSERT INTO candles VALUES(?,?,?,?,?,?,?,?,?)
+            db.executemany("""INSERT INTO candles(id,frame,t,o,h,l,c,v,turnover,complete,available)
+                 VALUES(?,?,?,?,?,?,?,?,?,?,?)
                  ON CONFLICT(id,frame,t) DO UPDATE SET o=excluded.o,h=excluded.h,l=excluded.l,
-                 c=excluded.c,v=excluded.v,complete=excluded.complete WHERE excluded.complete>=complete""",
-                 [(ident,frame,t,*[str(x) if x is not None else None for x in values],done)
-                  for t,*values,done in rows])
+                 c=excluded.c,v=excluded.v,complete=excluded.complete,turnover=excluded.turnover,
+                 available=excluded.available WHERE excluded.complete>=complete
+                 AND (complete=0 OR available IS NULL)""",batch)
+
+    def scanner_jobs(self, venue, now):
+        with self.db() as db:
+            for ident, meta, depth in db.execute("""SELECT id,meta,depth FROM scanner_demand
+                    JOIN instruments USING(id) WHERE active AND venue=? AND until>?""",(venue,now)):
+                yield ident,json.loads(meta),depth
 
     @staticmethod
     def rolling(db, now):

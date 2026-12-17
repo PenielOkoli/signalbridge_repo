@@ -106,3 +106,37 @@ The collector accepts --hours 1–168 (default 12) for samples, detail snapshots
 For planning, 2,000 perpetuals × 360 two-minute buckets × 2 series gives up to 1.44 million sample rows in 12 hours. At an estimated 60–120 bytes per row including indexes, that is about 82–165 MiB. Fifty watched pairs × 300 hourly candles × 150 bytes is about 2.1 MiB. Extra selected frames add similar costs per frame. A 5,000-row universe at 2 KiB per combined metadata and ticker row adds about 10 MiB. These estimates exclude page slack, WAL bursts and temporary files. Actual size varies with payloads and activity.
 
 The page limit is a writer guard, not a directory quota. Dashboard writes use the 512 MiB default. WAL and shared memory are additional, and SQLite cannot lower the cap below the current page count. A full database may stop a worker. Stop collection, ensure adequate free disk, then retry with shorter retention or a larger cap. Never delete the owner database to resolve market capacity issues. See [setup](V2_SETUP.md) and [collection policy](MARKET_DATA_SPEC.md).
+
+
+## Phase 3 additions
+
+Stop older Phase 2 processes before the additive migration. The scanner and market reader use the same market schema checks as the collector. All prior owner and market rows remain intact.
+
+| Store | Version | Additions |
+|---|---:|---|
+| .market/markets.sqlite3 | 3 | instruments.first_seen, candles.available, candles.turnover and scanner_demand leases keyed by market ID |
+| .research/research.sqlite3 | 1 | Research-only SQLite file, application ID 0x53425233, WAL, foreign keys, trusted schema off and 524,288-page limit |
+| .state/signalbridge.sqlite3 | unchanged | Owner identity, security and financial settings only |
+
+Existing instruments start with the oldest catalog observation known from the retained metadata row, its updated timestamp. This is an approximation of when this installation first saw an asset. The exchange listing timestamp is independent. Earlier candles keep their values but have unknown availability. The scanner waits for a controlled refetch before using them. Once a completed candle has a recorded availability, subsequent refreshes cannot overwrite that point. Existing Phase 2 funding and interest samples lack separate availability times, so the scanner starts new observations.
+
+The scanner uses a separate local ID per (venue, kind, native symbol) to tolerate market-cache reconstruction. Changes to native symbols or reuse by a different project need human review. It does not infer token identity from names alone for cross-venue calculations. All scanner timestamps are UTC epoch milliseconds. All financial values use decimal strings, with current scores stored as integer hundredths for sorting.
+
+| Research tables | Purpose and bounds |
+|---|---|
+| instruments, delistings | Durable local identity and transition history. Inactivity is recorded even if the symbol returns before a horizon. Transition retention 30 days. |
+| samples, depth | First valid source quote per five-minute bucket per instrument, plus bounded book summaries when available. Four-day retention, with time and identity indexes. |
+| runs | Seven days of counts, timing, version and coverage. |
+| events | Current reports and episode IDs, indexed for current and per-instrument access. Expired events age out 30 days after expiry. |
+| snapshots | Immutable point-in-time reports indexed by cohort, instrument and time. Retain 30 days and preserve unresolved snapshots during cleanup. |
+| outcomes | Five horizon rows per snapshot, indexed by state and due time. Delete with an aged-out snapshot. |
+
+Cleanup runs on the first scan and hourly boundaries. A crash between the capture and reporting commits can leave samples without a report for that pass. Per-bucket uniqueness makes recapture idempotent. Research snapshots are independent of market cleanup. Their chart may be shorter than the evidence references after cache pruning.
+
+### Research capacity and preservation
+
+At 4,000 fresh instruments, one point per five-minute bucket gives 1,152,000 rows/day, about 4.61 million rows retained over four days. At an assumed 110–200 bytes per point including index overhead, budget about 483–879 MiB. Twenty books refreshed every five minutes add at most about 23,040 summary rows in four days under steady scheduling. At 1,000 material snapshots per day and 6–12 KiB per snapshot plus outcomes, budget roughly 176–352 MiB over 30 days. This estimate is sensitive to market churn, execution interval and payload sizes. It excludes current episodes, transient WAL, page slack and the separate market store.
+
+The research writer's page ceiling is about 2 GiB at 4 KiB/page. It stops on storage errors. The cap bounds the main database, not WAL, temporary files or the whole directory. Keep free disk space and monitor growth. SQLite reuses freed pages. Repeated high churn or a lengthy evaluation backlog can exhaust space before normal expiry. No automatic destructive reset or archival service exists.
+
+All research files and scanner.lock are ignored by Git. Snapshots contain market evidence and local research interests and are not encrypted. They are outside the owner backup and restore path. To preserve records past retention, stop the scanner and dashboard, then copy the entire .research directory to trusted storage. Keep any historical archive separate from the working installation. See [evaluation rules](RESEARCH_EVALUATION.md).

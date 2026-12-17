@@ -46,3 +46,13 @@ nav.wrap { gap: 10px 22px; flex-wrap: wrap; justify-content: flex-start; }
   .prices td, .prices th { padding:8px 6px; }
 }
 @media(prefers-color-scheme:dark) { #market { --down:#ff99a4; } }
+
+.discover .subnav { flex-wrap:wrap; gap:2px 18px; margin:6px 0 18px; }
+.discover .subnav a { padding:8px 0; }
+.discover .feed-grid, .discover .inputs { margin-block:16px; }
+.discover .feed-grid > div { padding:12px; background:var(--field); border-radius:12px; }
+.discover h3 { font-size:15px; margin:18px 0 6px; }
+.discover .title { flex-wrap:wrap; }
+.discover > a { display:inline-block; margin-bottom:14px; }
+.discover .prices a { text-decoration:underline; text-underline-offset:3px; }
+.discover .card { overflow-wrap:anywhere; }

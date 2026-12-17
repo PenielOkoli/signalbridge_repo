@@ -112,7 +112,7 @@ class Storage(unittest.TestCase):
             self.store.action(1,"watch","1h",T)
         reopened = MarketStore(self.store.root)
         with reopened.db() as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0],3)
             for table in ("watchlist","funding","open_interest","latest"):
                 self.assertEqual(db.execute("SELECT count(*) FROM "+table).fetchone()[0],1)
         reopened.prune(T+2*H,1,100)

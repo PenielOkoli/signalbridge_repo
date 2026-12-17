@@ -1,6 +1,53 @@
 # SignalBridge AI V2 · Windows setup
 
-Phase 2 runs locally on Windows with SQLite and one owner. The dashboard stays offline. A separate optional process can read public markets. Trading, testnet, hosted AI, Telegram and OAuth remain disabled. Use the V2 launcher only. The repository root contains a separate V1 app that can resume legacy workers.
+Phase 3 runs locally on Windows with SQLite and one owner. The dashboard and independent scanner stay offline. A separate optional process can read public markets. Trading, simulated orders, testnet, hosted AI, Telegram and OAuth remain disabled. Use the V2 launcher only. The repository root contains a separate V1 app that can resume legacy workers.
+
+## Upgrading from Phase 2
+
+Stop the older dashboard and collector with Ctrl+C before restarting either one. Older binaries cannot use market schema 3. Keep the existing owner account, .state and .market directories. No new dependency or bootstrap is required. The first market-store open upgrades the existing cache in place. Research storage initializes on the first scanner run. The migrate command handles the owner schema.
+
+Use three Windows Git Bash terminals for continuous discovery. The dashboard, public collector and local scanner each have independent lifetimes. Stop each with Ctrl+C. The public collector is optional for offline review. Fresh observations require a running collector.
+
+**Terminal 1 · Local dashboard**
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2 migrate
+.venv/Scripts/python.exe -B -m signalbridge_v2 --port 8021
+```
+
+**Terminal 2 · Optional public collector**
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2.collector --public
+```
+
+**Terminal 3 · Offline discovery**
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2.scanner --interval 60 --limit 60
+```
+
+Open [Discovery](http://127.0.0.1:8021/discovery) and sign in. Start with Shortlist and review the coverage counts. Active can be empty. Select any symbol to inspect supporting evidence and missing inputs. History contains frozen reports, rejected observations, baseline samples and subsequent raw returns. Market history is requested through leases and may take several cycles. Keep the collector candle window at 60 or more. OI changes and spread improvements need a prior sample at least 15 minutes earlier.
+
+For a single scan stop the continuous scanner first. The command uses local observations only. It persists the result and detail requests, which expire after 15 minutes.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2.scanner --once
+```
+
+Run the offline automated tests and separate disposable benchmark from Git Bash.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -I -B -m unittest discover -s tests -v
+.venv/Scripts/python.exe -B tests/benchmark_scanner.py
+```
+
+See [scanner options](SCANNER_SPEC.md), [score interpretation](DISCOVERY_SCORING.md) and [outcome rules](RESEARCH_EVALUATION.md).
 
 ## First installation
 
@@ -121,4 +168,4 @@ See [market operation and containment](MARKET_DATA_SPEC.md). Public requests req
 - A database, path or schema refusal is intentional. Preserve unexpected files. Do not move V1 artifacts into V2 or bypass storage checks. Review [V2_DATABASE.md](V2_DATABASE.md).
 - If the owner already exists, sign in or use local recovery. Do not delete the database to regain access.
 
-See [architecture](V2_ARCHITECTURE.md) and [the verification report](PHASE_2_REPORT.md).
+See [architecture](V2_ARCHITECTURE.md) and [the verification report](PHASE_3_REPORT.md).

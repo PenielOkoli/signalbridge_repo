@@ -48,3 +48,14 @@ History uses fixed UTC open-time boundaries and pages of up to 200 periods with 
 - Money and rate parsing uses Decimal and decimal strings. Presentation rounds values. JavaScript uses numbers for drawing coordinates only. Stored timestamps are UTC. The UI displays Africa/Lagos time (WAT).
 
 See [verified mappings and discrepancy study](EXCHANGE_FIELD_MAPPING.md) and [verification evidence](PHASE_2_REPORT.md).
+
+
+## Phase 3 research consumers
+
+The offline scanner reads this cache directly. It has no exchange transport. Its additional demand is separate from user watches and chart selections, bounded to 100 instruments with a default of 60. Scanner leases expire after 15 minutes. The public collector consumes these IDs only while explicitly running. It resolves active metadata locally and uses the existing GET allowlist, venue rate limits, timeouts and circuit breakers. User requests take precedence and can upgrade a short research fetch to the full configured owner history window.
+
+In addition to the Phase 2 cadence, automated jobs request the last 60 periods of 5m and 1h bars, capped by the configured collector limit. After success they target the next closed boundary plus two seconds. Missing most-recent closes retry after 60 seconds. Funding schedules for selected MEXC perpetuals and books for the first 20 positions target 300 seconds. These intervals are approximate. A single venue worker still serializes requests. The scanner does not extend the public host, path or query list.
+
+Market version 3 retains the collector's availability timestamp for candles and captures completed quote turnover if present. The Bybit array uses index 6, MEXC spot index 7 and MEXC perpetual the parallel amount array. Absent data stays null. Relative volume uses normalized base volume. Abnormal turnover uses completed quote amounts. Rolling ticker turnover is never subtracted to estimate short-term volume.
+
+Scanner checks use their own stricter cutoff. Future observations, uncertain availability, an unsupported multiplier or stale price cannot qualify. Automated comparisons use a limited identity mapping and aligned reference windows. Native change fields from Phase 2 are never substituted for aligned momentum. See [scanner policy](SCANNER_SPEC.md), [scoring formulas](DISCOVERY_SCORING.md) and [storage](V2_DATABASE.md).
