@@ -1,38 +1,57 @@
-"""Self-contained dashboard, with no scripts, external assets or data fetches."""
+"""Autoescaped, local-only views for the single owner."""
+from base64 import b64encode
+from datetime import datetime, timezone
 from decimal import Decimal, ROUND_HALF_UP
+from hashlib import sha256
 from pathlib import Path
-from string import Template
+from zoneinfo import ZoneInfo
 
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+
+from . import __version__
 from .config import RISK_LIMITS
-
 
 HERE = Path(__file__).parent
 STYLES = (HERE / "dashboard.css").read_text(encoding="utf-8")
-PAGE = Template((HERE / "dashboard.html").read_text(encoding="utf-8"))
+SCRIPT = (HERE / "forms.js").read_text(encoding="utf-8").strip()
+SCRIPT_HASH = b64encode(sha256(SCRIPT.encode()).digest()).decode()
+WAT = ZoneInfo("Africa/Lagos")
+TEMPLATES = Environment(loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined)
+TITLES = {
+    "overview": "System overview", "settings": "Risk settings", "activity": "Activity history",
+    "security": "Security & sessions", "backups": "Database backups", "login": "Welcome back",
+    "setup": "Set up your account", "recover": "Recover access",
+}
 
 
-def render(snapshot: dict) -> str:
-    # The snapshot contains only fixed labels and validated decimal strings.
-    capital = Decimal(snapshot["paper_capital_usd"])
-    rows = []
-    for key, label, _ in RISK_LIMITS:
-        percent = Decimal(snapshot["risk_percent"][key])
-        amount = (capital * percent / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        rows.append(
-            f"<tr><th scope='row'>{label}</th><td>{percent}%</td>"
-            f"<td>${amount:,.2f}</td></tr>"
-        )
-    # Decorative contours, never derived from a price or a portfolio series.
-    contours = "".join(
-        f"<path d='M0 {190 + i * 4} C185 {210 - i * 6} 245 {5 + i * 9} "
-        f"404 {90 + i * 4} S580 {210 - i * 9} 760 {-30 + i * 7}'/>"
-        for i in range(34)
-    )
-    return PAGE.substitute(
-        health=snapshot["status"].capitalize(), version=snapshot["version"],
-        capital=f"${capital:,.2f}", timezone=snapshot["display_timezone"],
-        spent=snapshot["ai"]["spent_usd"], budget=snapshot["ai"]["budget_usd"],
-        bybit=snapshot["exchanges"]["Bybit"].capitalize(),
-        mexc=snapshot["exchanges"]["MEXC"].capitalize(),
-        rows="".join(rows), contours=contours,
-    )
+def local_time(timestamp):
+    return datetime.fromtimestamp(int(timestamp), timezone.utc).astimezone(WAT).strftime(
+        "%d %b %Y · %H:%M:%S WAT")
+
+
+def snapshot(prefs):
+    return {
+        "status": "healthy", "version": __version__, "paper_only": True,
+        "execution": "disabled", "execution_mode": "paper", "data_source": "synthetic",
+        "paper_capital_usd": prefs["paper_capital_usd"], "currency": "USD",
+        "display_timezone": "Africa/Lagos",
+        "exchanges": {"Bybit": "offline", "MEXC": "offline"},
+        "ai": {"mode": "disabled", "spent_usd": "0.00", "budget_usd": "0.00"},
+        "risk_enforced": False, "risk_percent": {key: prefs[key] for key, _, _ in RISK_LIMITS},
+    }
+
+
+def render(view, csrf, current, error, notice="", **context):
+    if "prefs" in context:
+        prefs = context["prefs"]
+        capital = Decimal(prefs["paper_capital_usd"])
+        context["status"] = snapshot(prefs)
+        context["capital"] = f"${capital:,.2f}"
+        context["rows"] = [
+            (key, label, prefs[key],
+             (capital * Decimal(prefs[key]) / 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            for key, label, _ in RISK_LIMITS
+        ]
+    return TEMPLATES.get_template("dashboard.html").render(
+        view=view, title=TITLES[view], version=__version__, csrf=csrf, current=current,
+        error=error, notice=notice, local_time=local_time, script=SCRIPT, **context)

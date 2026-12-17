@@ -1,10 +1,10 @@
-# SignalBridge AI V2 · Local setup
+# SignalBridge AI V2 · Windows setup
 
-Phase 0 provides a read-only FastAPI dashboard on Windows. The app starts offline, with synthetic capital and no worker. No Node server, database, Telegram account, exchange credential, AI key or environment file is needed.
+Phase 1 runs locally on Windows with SQLite and one owner. There is no live trading, testnet, exchange data, hosted AI, Telegram or OAuth. Use the V2 launcher only. The repository root contains a separate V1 app that can resume legacy workers.
 
-## Install once in Windows Git Bash
+## First installation
 
-Use a fresh Git Bash terminal and CPython 3.11 with pip and venv. This checkout was verified with Python 3.11.9. The first installation downloads packages from PyPI. Running the app and tests requires only local loopback.
+Use Windows Git Bash and CPython 3.11. The commands below use the checkout on this computer. The isolated environment does not require activation. The first installation downloads pinned packages from PyPI.
 
 ```bash
 cd "/c/Dev/Business idea project/v2"
@@ -13,47 +13,75 @@ python -I --version
 python -I -m venv .venv
 .venv/Scripts/python.exe -I -m pip --isolated install --disable-pip-version-check --no-input --only-binary=:all: -r requirements.txt
 .venv/Scripts/python.exe -I -m pip --isolated check
+.venv/Scripts/python.exe -B -m signalbridge_v2 migrate
 ```
 
-Expected branch is `feature/signalbridge-ai-v2`. The new environment is `v2/.venv`. Using the explicit executable avoids activating or modifying the root V1 environment. If the environment is already installed, start directly.
+Expected branch is `feature/signalbridge-ai-v2`. If upgrading an installed Phase 0 environment, skip the venv creation step and run the install, check and migrate commands. No root Python environment, Node server, external database or environment file is needed.
 
-## Start V2
+## Create your owner account
+
+Use a private terminal. Run this once when ready to choose a password. The first command after changing directory prints a temporary code. The second starts the server.
 
 ```bash
 cd "/c/Dev/Business idea project/v2"
-.venv/Scripts/python.exe -B -m signalbridge_v2
+.venv/Scripts/python.exe -B -m signalbridge_v2 bootstrap
+.venv/Scripts/python.exe -B -m signalbridge_v2 --port 8021
 ```
 
-Open [the local dashboard](http://127.0.0.1:8020/). Expect a healthy API, **Paper only**, $100.00 starting capital, two offline exchanges and a disabled AI budget of $0.00. Press **Ctrl+C** in that terminal to stop. The refresh link makes a new local GET request.
+1. Visit [owner setup](http://127.0.0.1:8021/setup) and enter the local code within ten minutes. Never share the code, paste it into chat, store it in a script or pass it as a command argument.
+2. Choose a unique passphrase of 15–256 characters and confirm it. Setup signs you in. Keep the terminal private until you stop the server.
+3. If the code expires, run the bootstrap command again in another terminal from the same folder. Only the newest code is valid. Bootstrap becomes unavailable once the owner exists.
 
-Use only this launcher for the contained runtime. The root `main.py`, `api_server.py`, existing Next.js app and historical replay CLI are V1. Starting V1 can resume legacy activity. An external ASGI runner also skips the V2 launcher's process guard.
+No username is needed. The installation has exactly one owner. Anyone able to run the recovery command against your database can reset the account. Protect your Windows user account, this folder and backups accordingly.
 
-## Verify from a second Git Bash terminal
+## Normal startup
 
 ```bash
-curl --noproxy '*' -fsS http://127.0.0.1:8020/health
-curl --noproxy '*' -fsS http://127.0.0.1:8020/status
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2 --port 8021
 ```
 
-The health response describes the local API only. Status reports decimal strings in USD and percentage points. It cannot return credentials, positions or market quotes.
+Open [the dashboard](http://127.0.0.1:8021/). Use the same host and port throughout sign-in. **Ctrl+C** stops the server. The launcher defaults to 8020, which was occupied during verification. These commands use 8021 explicitly. If necessary change the port in both the command and the browser. No public bind option exists. Do not tunnel, deploy, proxy, share, or start the factory using another runner. Local HTTP relies on a trusted computer and browser.
 
-## Run the V2 tests
+- **Overview** shows synthetic capital, offline venues, zero AI spending and experimental limits. No orders or risk rules execute.
+- **Settings** saves eight financial preferences. Use decimal points without currency or percent signs. The page describes the accepted ranges.
+- **Security** shows active sessions, lets you end another session, and links to recovery. Sign out ends the current session. Sessions expire after 30 minutes idle or 12 hours total.
+- **Activity** shows the most recent 200 recorded events in WAT.
+- **Backups** creates and lists local snapshots. See [database recovery](V2_DATABASE.md) before restoring.
 
-The test suite launches its own temporary servers. It needs no running instance or existing state.
+The theme follows the operating system. Forms work without JavaScript. Refresh an old form after a restart or change of session. Five failed attempts in five minutes temporarily block that action. Waiting for the window to clear works across restarts.
+
+## Recover a forgotten password
+
+With the server running, open a second private Git Bash terminal.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2 recover
+```
+
+Open [local recovery](http://127.0.0.1:8021/recover). Enter the new single-use code and a new password twice within ten minutes. Completing recovery ends all sessions. Sign in again. No code is issued over HTTP or email. If you no longer control the Windows account or database, regain legitimate local access first.
+
+## Verify and test
+
+From a second terminal while V2 runs, confirm the API responds. The unauthenticated status check should return HTTP 401.
+
+```bash
+curl --noproxy '*' -fsS http://127.0.0.1:8021/health
+curl --noproxy '*' -i http://127.0.0.1:8021/status
+```
+
+Run the suite in Git Bash. It starts its own temporary servers and never needs your owner password or real application data.
 
 ```bash
 cd "/c/Dev/Business idea project/v2"
 .venv/Scripts/python.exe -I -B -m unittest discover -s tests -v
 ```
 
-The tests use synthetic V1 artifacts in temporary directories and an environment allowlist. They do not import the root test suite. Keep the working directory at `v2` throughout.
+## Troubleshooting
 
-## Local options and troubleshooting
+- Only `SIGNALBRIDGE_V2_PAPER_CAPITAL_USD` is accepted under the V2 prefix. It seeds a **new** preferences row only. Change saved values through Settings. Use a clean terminal without V1 environment scripts.
+- A database, path or schema refusal is intentional. Preserve unexpected files. Do not move V1 artifacts into V2 or bypass storage checks. Review [V2_DATABASE.md](V2_DATABASE.md).
+- If the owner already exists, sign in or use local recovery. Do not delete the database to regain access.
 
-- If port 8020 is busy, run `.venv/Scripts/python.exe -B -m signalbridge_v2 --port 8021` and visit `http://127.0.0.1:8021/`. Only the port can change. No public host binding is accepted.
-- The only supported V2 environment setting is `SIGNALBRIDGE_V2_PAPER_CAPITAL_USD`. For one run, use `SIGNALBRIDGE_V2_PAPER_CAPITAL_USD=125.50 .venv/Scripts/python.exe -B -m signalbridge_v2`. Use positive decimal text with at most 12 integer digits and two fractional digits. No commas or scientific notation.
-- Unsupported names under `SIGNALBRIDGE_V2_` cause startup refusal. Use a clean terminal without extra V2 settings. Do not copy V1 configuration, source environment files or paste any keys into V2.
-- V2 reserves an empty, ignored `v2/.state/` on startup. If it is a link, contains files or is unavailable, startup stops. Preserve any unexpected files and investigate their origin. Do not point V2 at V1 workspaces.
-- This is a local development app with no user login. Do not publish it, expose it through a tunnel or add a reverse proxy.
-
-See [architecture](V2_ARCHITECTURE.md) for the containment boundary and [verification report](PHASE_0_REPORT.md) for observed results.
+See [architecture](V2_ARCHITECTURE.md) and [the verification report](PHASE_1_REPORT.md).

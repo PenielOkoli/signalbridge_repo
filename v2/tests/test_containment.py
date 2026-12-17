@@ -1,5 +1,8 @@
 """Exercise the real CLI from a temporary, synthetic installation."""
 import http.client
+from http.cookies import SimpleCookie
+import re
+from urllib.parse import urlencode
 import json
 import os
 from pathlib import Path
@@ -70,17 +73,47 @@ type(os.environ).__getitem__ = guarded_lookup
 LAUNCH = MONITOR + "runpy.run_module('signalbridge_v2', run_name='__main__', alter_sys=True)"
 
 
-def local_request(port, url, method="GET", host=None):
-    client = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+def local_request(port, url, method="GET", host=None, *, headers=None, body=None):
+    client = http.client.HTTPConnection("127.0.0.1", port, timeout=6)
     try:
-        client.request(method, url, headers={"Host": host} if host else {})
+        client.request(method, url, body=body, headers={"Host": host} if host else headers or {})
         response = client.getresponse()
         return response.status, response.read().decode(), response.headers
     finally:
         client.close()
 
 
-class ContainmentTests(unittest.TestCase):
+PASSWORD = "synthetic test phrase 783!"
+
+
+class Browser:
+    def __init__(self, port):
+        self.port = port
+        self.cookies = SimpleCookie()
+        self.csrf = ""
+
+    def request(self, path, data=None, origin=None):
+        headers = {"Cookie": self.cookies.output(header="", sep="; ").strip()}
+        body = None
+        if data is not None:
+            headers["Origin"] = origin or f"http://127.0.0.1:{self.port}"
+            headers["Content-Type"] = "application/x-www-form-urlencoded"
+            body = urlencode({"csrf": self.csrf, **data})
+        code, text, reply = local_request(self.port, path, "POST" if body else "GET",
+                                          headers=headers, body=body)
+        for cookie in reply.get_all("Set-Cookie", []):
+            self.cookies.load(cookie)
+        match = re.search(r'name="csrf" value="([^"]+)"', text)
+        if match:
+            self.csrf = match[1]
+        return code, text, reply
+
+    def login(self, password=PASSWORD):
+        self.request("/login")
+        return self.request("/login", {"password": password})
+
+
+class IsolatedInstallation(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -151,23 +184,48 @@ class ContainmentTests(unittest.TestCase):
                 proc.terminate()
             proc.communicate(timeout=5)
 
+    @property
+    def database(self):
+        return self.work / ".state" / "signalbridge.sqlite3"
+
+    def cli(self, *args, success=True):
+        result = subprocess.run(self.command(*args), env=self.env, cwd=self.work,
+                                capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode == 0, success, result.stderr)
+        return result.stdout.strip()
+
+    def setup_owner(self, port):
+        code = self.cli("bootstrap")
+        client = Browser(port)
+        self.assertEqual(client.request("/setup")[0], 200)
+        result = client.request("/setup", {"code": code, "password": PASSWORD, "confirm": PASSWORD})
+        self.assertEqual(result[0], 303)
+        client.request("/")
+        return client
+
+
+class ContainmentTests(IsolatedInstallation):
     def test_restart_ignores_v1_intent_and_reserves_only_v2_storage(self):
         before = set(self.root.rglob("*"))
-        for _ in range(2):
+        for attempt in range(2):
             with self.running() as port:
-                status = json.loads(local_request(port, "/status")[1])
+                if not attempt:
+                    client = self.setup_owner(port)
+                client.port = port
+                status = json.loads(client.request("/status")[1])
                 self.assertTrue(status["paper_only"])
                 self.assertEqual(status["execution"], "disabled")
                 self.assertEqual(status["data_source"], "synthetic")
                 self.assertEqual(status["exchanges"], {"Bybit": "offline", "MEXC": "offline"})
                 self.assertEqual(status["ai"], {"mode": "disabled", "spent_usd": "0.00",
                                                 "budget_usd": "0.00"})
-        self.assertEqual(set(self.root.rglob("*")) - before, {self.work / ".state"})
+        self.assertEqual(set(self.root.rglob("*")) - before, {self.work / ".state", self.database})
 
     def test_refresh_is_read_only_and_needs_no_external_resources(self):
         with self.running() as port:
+            client = self.setup_owner(port)
             for _ in range(3):
-                code, page, headers = local_request(port, "/")
+                code, page, headers = client.request("/")
                 self.assertEqual(code, 200)
                 self.assertIn("default-src 'none'", headers["Content-Security-Policy"])
                 self.assertIn("no-store", headers["Cache-Control"])
@@ -177,7 +235,7 @@ class ContainmentTests(unittest.TestCase):
                 self.assertNotIn("synthetic-only", page)
                 self.assertNotRegex(page, r'(?:src|href)="(?:https?:)?//')
                 self.assertEqual(local_request(port, "/dashboard.css")[0], 200)
-                self.assertEqual(local_request(port, "/status")[0], 200)
+                self.assertEqual(client.request("/status")[0], 200)
             self.assertEqual(local_request(port, "/", host="untrusted.invalid")[0], 400)
 
     def test_no_legacy_or_mutating_endpoints(self):
@@ -190,7 +248,7 @@ class ContainmentTests(unittest.TestCase):
 
     def test_status_distinguishes_limits_from_enforcement(self):
         with self.running() as port:
-            status = json.loads(local_request(port, "/status")[1])
+            status = json.loads(self.setup_owner(port).request("/status")[1])
             self.assertEqual(status["paper_capital_usd"], "100.00")
             self.assertEqual(status["display_timezone"], "Africa/Lagos")
             self.assertTrue(status["version"].startswith("2."))
@@ -204,14 +262,15 @@ class ContainmentTests(unittest.TestCase):
     def test_exact_capital_override(self):
         self.env["SIGNALBRIDGE_V2_PAPER_CAPITAL_USD"] = "123.09"
         with self.running() as port:
-            self.assertIn("$123.09", local_request(port, "/")[1])
-            self.assertEqual(json.loads(local_request(port, "/status")[1])["paper_capital_usd"],
+            client = self.setup_owner(port)
+            self.assertIn("$123.09", client.request("/")[1])
+            self.assertEqual(json.loads(client.request("/status")[1])["paper_capital_usd"],
                              "123.09")
 
     def test_percentage_examples_round_half_cents_in_decimal(self):
         self.env["SIGNALBRIDGE_V2_PAPER_CAPITAL_USD"] = "201.00"
         with self.running() as port:
-            body = local_request(port, "/")[1]
+            body = self.setup_owner(port).request("/")[1]
             self.assertIn("$1.01", body)  # 0.5% is exactly 1.005 USD.
             self.assertIn("$3.02", body)  # 1.5% is exactly 3.015 USD.
 

@@ -1,9 +1,21 @@
+{% macro token() %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+{% macro contours() %}
+<svg class="contours" viewBox="0 0 760 235" preserveAspectRatio="none" aria-hidden="true">
+  {% for i in range(34) %}
+    <path d="M0 {{190+i*4}} C185 {{210-i*6}} 245 {{5+i*9}} 404 {{90+i*4}} S580 {{210-i*9}} 760 {{-30+i*7}}"/>
+  {% endfor %}
+</svg>
+{% endmacro %}
+{% macro messages() %}
+  {% if error %}<p role="alert" class="message error">{{ error }}</p>{% endif %}
+  {% if notice %}<p role="status" class="message">{{ notice }}</p>{% endif %}
+{% endmacro %}
 <!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>System overview · SignalBridge AI</title>
+  <title>{{ title }} · SignalBridge AI</title>
   <link rel="stylesheet" href="/dashboard.css">
 </head>
 <body>
@@ -16,24 +28,72 @@
       </svg>
       <span>SignalBridge <b>AI</b></span>
     </div>
-    <div class="health"><i></i><span>API</span> $health</div>
+    <div class="health"><i></i><span>API</span> Healthy</div>
+    {% if current %}
+    <form action="/logout" method="post">{{ token() }}<button class="plain">Sign out</button></form>
+    {% endif %}
   </div>
+  {% if current %}
+  <nav class="wrap" aria-label="Workspace">
+    {% for key, label in [('overview','Overview'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
+      <a href="/{{ '' if key == 'overview' else key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+  {% endif %}
 </header>
 <main class="wrap">
+{% if view in ('setup','login','recover') %}
+  <div class="entry">
+    <section class="hero">
+      {{ contours() }}
+      <div class="tag">Paper only</div>
+      <h2>Personal workspace</h2>
+      <p>Local data. One owner. All execution disabled.</p>
+    </section>
+    <section class="card">
+      <div class="eyebrow">Owner access</div>
+      <h1>{{ title }}</h1>
+      {% if view != 'login' %}
+        <p>In Git Bash, run this from the <code>v2</code> folder. Enter the single-use code within 10 minutes.</p>
+        <code class="command">.venv/Scripts/python.exe -B -m signalbridge_v2 {{ 'bootstrap' if view == 'setup' else 'recover' }}</code>
+        {% if view == 'recover' %}<p>Resetting the password signs out every session.</p>{% endif %}
+      {% else %}<p>Sign in to your offline paper workspace.</p>{% endif %}
+      {{ messages() }}
+      <form method="post" action="/{{ view }}" class="stack">
+        {% if view != 'login' %}
+          <label>One-time local code<input name="code" type="password" autocomplete="one-time-code" required maxlength="100"></label>
+        {% endif %}
+        <label>{{ 'Owner password' if view == 'login' else 'New password' }}
+          <input name="password" type="password" autocomplete="{{ 'current-password' if view == 'login' else 'new-password' }}" required maxlength="256" {% if view != 'login' %}minlength="15" aria-describedby="password-help"{% endif %}>
+        </label>
+        {% if view != 'login' %}
+          <small id="password-help">Use a unique passphrase of 15–256 characters.</small>
+          <label>Confirm password<input name="confirm" type="password" autocomplete="new-password" required minlength="15" maxlength="256"></label>
+        {% endif %}
+        {{ token() }}
+        <button>{{ {'setup':'Create owner account','login':'Sign in','recover':'Reset password'}[view] }}</button>
+      </form>
+      {% if view == 'login' %}<a class="secondary" href="/recover">Forgot your password?</a>{% endif %}
+      {% if view == 'recover' %}<a class="secondary" href="/login">Back to sign in</a>{% endif %}
+    </section>
+  </div>
+{% else %}
   <div class="heading">
     <div>
-      <div class="eyebrow">Local workspace</div>
-      <h1>System overview</h1>
+      <div class="eyebrow">Local workspace · Paper only</div>
+      <h1>{{ title }}</h1>
     </div>
-    <a class="refresh" href="/" aria-label="Refresh status">
-      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6" />
-      </svg>
-      <span>Refresh</span>
-    </a>
+    {% if view == 'overview' %}
+      <a class="refresh" href="/" aria-label="Refresh status">
+        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 1 0-.6 6M20 4v6h-6"/></svg>
+        <span>Refresh</span>
+      </a>
+    {% endif %}
   </div>
+  {{ messages() }}
+  {% if view == 'overview' %}
   <section class="hero" aria-labelledby="capital">
-    <svg class="contours" viewBox="0 0 760 235" preserveAspectRatio="none" aria-hidden="true">$contours</svg>
+    {{ contours() }}
     <div class="tag">
       <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 2l8 3v6q0 7-8 11-8-4-8-11V5zM8.5 11.5l2.5 2.5 4.5-5"/>
@@ -41,7 +101,7 @@
       Paper only
     </div>
     <h2 id="capital">Simulated starting capital</h2>
-    <div class="amount">$capital <small>USD</small></div>
+    <div class="amount">{{ capital }} <small>USD</small></div>
     <p>Synthetic data only <span>·</span> All execution disabled</p>
   </section>
   <div class="panels">
@@ -50,27 +110,103 @@
       <p>For review only. These limits are not enforced.</p>
       <table>
         <thead><tr><th>Limit</th><th>Rate</th><th>At start</th></tr></thead>
-        <tbody>$rows</tbody>
+        <tbody>{% for key, label, percent, amount in rows %}
+            <tr><th scope="row">{{ label }}</th><td>{{ percent }}%</td><td>${{ amount }}</td></tr>
+          {% endfor %}</tbody>
       </table>
     </section>
     <aside>
       <section class="card">
         <h2>Exchange connectivity</h2>
-        <div class="venue"><span>Bybit</span><span class="offline"><i></i>$bybit</span></div>
-        <div class="venue"><span>MEXC</span><span class="offline"><i></i>$mexc</span></div>
+        <div class="venue"><span>Bybit</span><span class="offline"><i></i>{{ status.exchanges.Bybit|capitalize }}</span></div>
+        <div class="venue"><span>MEXC</span><span class="offline"><i></i>{{ status.exchanges.MEXC|capitalize }}</span></div>
         <p>No market feeds or account connections.</p>
       </section>
       <section class="card ai">
         <div class="title"><h2>AI expenditure</h2><span class="offline"><i></i>Disabled</span></div>
-        <div class="spend"><strong>$$$spent</strong><span>of $$$budget budget</span></div>
+        <div class="spend"><strong>${{ status.ai.spent_usd }}</strong><span>of ${{ status.ai.budget_usd }} budget</span></div>
         <p>Hosted AI calls are blocked.</p>
       </section>
     </aside>
   </div>
+  {% elif view == 'settings' %}
+  <div class="panels settings">
+    <form class="card stack" action="/settings" method="post">
+      {{ token() }}
+      <h2>Paper account</h2>
+      <label>Starting capital (USD)<input name="paper_capital_usd" value="{{ prefs.paper_capital_usd }}" inputmode="decimal" required maxlength="15"></label>
+      <div class="inputs">
+      {% for key, label, rate, _ in rows %}
+        <label>{{ label }} (%)<input name="{{ key }}" inputmode="decimal" value="{{ rate }}" required maxlength="8"></label>
+      {% endfor %}
+      </div>
+      <button>Save preferences</button>
+    </form>
+    <aside>
+      <section class="card">
+        <h2>Experimental limits</h2>
+        <p>These preferences are for review only. Risk controls are not yet enforced.</p>
+        <p>Use positive rates up to 100% with up to four decimal places. Each asset rate must fit within combined open risk.</p>
+        <p>Daily loss cannot exceed weekly loss. Review drawdown must be below suspension.</p>
+      </section>
+      <section class="card">
+        <h2>Fixed safeguards</h2>
+        <p>Paper only · All execution disabled</p>
+        <p>No hosted AI · $0.00 budget</p>
+        <p>USD · Africa/Lagos</p>
+      </section>
+    </aside>
+  </div>
+  {% elif view == 'security' %}
+  <section class="card">
+    <h2>Active sessions</h2>
+    <p>Sessions expire after 30 minutes of inactivity or 12 hours after sign-in. Sign out above to end this session.</p>
+    {% for item in sessions %}
+      <div class="item">
+        <div><strong>{{ 'This session' if item.id == current else 'Other session' }}</strong>
+          <p>Signed in {{ local_time(item.created) }}</p>
+          <p>Last active {{ local_time(item.last_seen) }}</p>
+        </div>
+        {% if item.id != current %}
+          <form method="post" action="/sessions/revoke">{{ token() }}<input type="hidden" name="session_id" value="{{ item.id }}"><button class="plain">End session</button></form>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </section>
+  <section class="card">
+    <h2>Account recovery</h2><p>A local code is required. Resetting the password ends all sessions.</p>
+    <a class="secondary" href="/recover">Reset owner password</a>
+  </section>
+  {% elif view == 'backups' %}
+  <section class="card">
+    <h2>Local snapshot</h2>
+    <p>Save your settings, owner identifier and activity in <code>v2/.state/backups/</code>. Passwords and sessions are excluded.</p>
+    <form method="post" action="/backups" class="secondary">{{ token() }}<button>Create backup</button></form>
+  </section>
+  <section class="card">
+    <h2>Saved backups</h2>
+    <p>To restore, stop the app and run the command shown below the chosen backup from the <code>v2</code> folder. Restoration replaces financial preferences and signs out all sessions.</p>
+    {% for file in files %}
+      <div class="backup"><b>{{ local_time(file[5:15]) }}</b>
+        <code class="command">.venv/Scripts/python.exe -B -m signalbridge_v2 restore {{ file }}</code>
+      </div>
+    {% else %}<p>No backups yet.</p>{% endfor %}
+  </section>
+  {% elif view == 'activity' %}
+  <section class="card">
+    <h2>Recent events</h2>
+    <p>Latest 200 events in West Africa Time.</p>
+    {% for item in events %}
+      <div class="item"><b>{{ item.event }}</b><time>{{ local_time(item.occurred) }}</time></div>
+    {% endfor %}
+  </section>
+  {% endif %}
+{% endif %}
 </main>
 <footer class="wrap">
-  <span>SignalBridge AI &nbsp; v$version</span>
-  <span>Display timezone &nbsp; <b>$timezone</b></span>
+  <span>SignalBridge AI &nbsp; v{{ version }}</span>
+  <span>Display timezone &nbsp; <b>Africa/Lagos</b></span>
 </footer>
+<script>{{ script|safe }}</script>
 </body>
 </html>

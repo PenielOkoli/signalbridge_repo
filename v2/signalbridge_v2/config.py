@@ -41,17 +41,57 @@ def load_settings() -> Settings:
     return Settings(Decimal(raw).quantize(Decimal("0.01")))
 
 
+DATABASE = "signalbridge.sqlite3"
+
+
+def check_path(path: Path, directory: bool = False) -> None:
+    info = path.lstat()
+    expected = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
+    if (not expected or (not directory and info.st_nlink != 1)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+        raise ConfigurationError("V2 storage must be local and unlinked.")
+
+
 def reserve_storage() -> Path:
-    """Phase 0 reserves an empty directory. Never deserialize previous state."""
     root = Path(__file__).resolve().parents[1] / ".state"
     try:
         root.mkdir(mode=0o700, exist_ok=True)
-        info = root.lstat()
-        # Junctions and other Windows reparse points may not be symlinks.
-        if (not stat.S_ISDIR(info.st_mode)
-                or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-                or any(root.iterdir())):
-            raise ConfigurationError("V2 requires an empty, unlinked .state directory.")
+        check_path(root, directory=True)
+        for item in root.iterdir():
+            if item.name not in {DATABASE, DATABASE + "-journal", "backups"}:
+                raise ConfigurationError("Unexpected files in V2 storage.")
+            check_path(item, directory=item.name == "backups")
     except OSError:
         raise ConfigurationError("V2 storage is unavailable.") from None
     return root
+
+
+def defaults() -> dict[str, str]:
+    return {"paper_capital_usd": str(load_settings().paper_capital_usd),
+            **{key: str(value) for key, _, value in RISK_LIMITS}}
+
+
+class InvalidPreferences(ValueError):
+    pass
+
+
+def validate_preferences(data: dict[str, str]) -> dict[str, str]:
+    if set(data) != {"paper_capital_usd", *(key for key, _, _ in RISK_LIMITS)}:
+        raise InvalidPreferences("Only the eight financial preferences can be changed.")
+    capital = data["paper_capital_usd"]
+    if not re.fullmatch(r"[0-9]{1,12}(?:\.[0-9]{1,2})?", capital) or Decimal(capital) <= 0:
+        raise InvalidPreferences("Enter positive starting capital with at most two decimal places.")
+    rates = {}
+    for key, label, _ in RISK_LIMITS:
+        raw = data[key]
+        if not re.fullmatch(r"[0-9]{1,3}(?:\.[0-9]{1,4})?", raw) or not 0 < Decimal(raw) <= 100:
+            raise InvalidPreferences(f"{label} must be above 0 and at most 100%, with up to four decimals.")
+        rates[key] = Decimal(raw)
+    if max(rates["core_asset"], rates["small_cap"]) > rates["combined_open"]:
+        raise InvalidPreferences("Each asset risk must fit within combined open risk.")
+    if rates["daily_loss"] > rates["weekly_loss"]:
+        raise InvalidPreferences("Daily loss cannot exceed weekly loss.")
+    if rates["review_drawdown"] >= rates["suspension_drawdown"]:
+        raise InvalidPreferences("Review drawdown must be below suspension drawdown.")
+    return {"paper_capital_usd": format(Decimal(capital), ".2f"),
+            **{key: format(rate.normalize(), "f") for key, rate in rates.items()}}
