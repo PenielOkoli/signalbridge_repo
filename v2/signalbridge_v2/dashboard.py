@@ -9,15 +9,19 @@ from zoneinfo import ZoneInfo
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 from . import __version__
+from . import market_views
 from .config import RISK_LIMITS
 
 HERE = Path(__file__).parent
 STYLES = (HERE / "dashboard.css").read_text(encoding="utf-8")
 SCRIPT = (HERE / "forms.js").read_text(encoding="utf-8").strip()
+SCRIPT += "\n" + (HERE / "markets.js").read_text(encoding="utf-8").strip()
+STYLES += "\n" + (HERE / "markets.css").read_text(encoding="utf-8")
 SCRIPT_HASH = b64encode(sha256(SCRIPT.encode()).digest()).decode()
 WAT = ZoneInfo("Africa/Lagos")
 TEMPLATES = Environment(loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined)
 TITLES = {
+    **market_views.VIEWS,
     "overview": "System overview", "settings": "Risk settings", "activity": "Activity history",
     "security": "Security & sessions", "backups": "Database backups", "login": "Welcome back",
     "setup": "Set up your account", "recover": "Recover access",
@@ -38,6 +42,7 @@ def snapshot(prefs):
         "exchanges": {"Bybit": "offline", "MEXC": "offline"},
         "ai": {"mode": "disabled", "spent_usd": "0.00", "budget_usd": "0.00"},
         "risk_enforced": False, "risk_percent": {key: prefs[key] for key, _, _ in RISK_LIMITS},
+        **market_views.summary(),
     }
 
 

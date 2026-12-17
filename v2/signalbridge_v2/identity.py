@@ -43,7 +43,7 @@ def issue_ticket(db, purpose):
     return token
 
 
-def session(db, token):
+def session(db, token, *, touch=True):
     if not token or len(token) != 43:
         return None
     record = db.execute("""SELECT s.* FROM sessions s JOIN owner o ON s.owner_id=o.id
@@ -53,7 +53,7 @@ def session(db, token):
         revoke(db, record["id"])
         audit(db, "Session expired")
         return None
-    if record:
+    if record and touch:
         db.execute("UPDATE sessions SET last_seen=? WHERE id=?", (now, record["id"]))
     return record
 

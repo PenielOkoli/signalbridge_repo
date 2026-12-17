@@ -35,7 +35,7 @@
   </div>
   {% if current %}
   <nav class="wrap" aria-label="Workspace">
-    {% for key, label in [('overview','Overview'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
+    {% for key, label in [('overview','Overview'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
       <a href="/{{ '' if key == 'overview' else key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -102,7 +102,7 @@
     </div>
     <h2 id="capital">Simulated starting capital</h2>
     <div class="amount">{{ capital }} <small>USD</small></div>
-    <p>Synthetic data only <span>·</span> All execution disabled</p>
+    <p>Synthetic paper balance <span>·</span> All execution disabled</p>
   </section>
   <div class="panels">
     <section class="card risk">
@@ -120,7 +120,8 @@
         <h2>Exchange connectivity</h2>
         <div class="venue"><span>Bybit</span><span class="offline"><i></i>{{ status.exchanges.Bybit|capitalize }}</span></div>
         <div class="venue"><span>MEXC</span><span class="offline"><i></i>{{ status.exchanges.MEXC|capitalize }}</span></div>
-        <p>No market feeds or account connections.</p>
+        <p>Local public cache only. No account connections.</p>
+        <a class="secondary" href="/markets">Browse markets →</a>
       </section>
       <section class="card ai">
         <div class="title"><h2>AI expenditure</h2><span class="offline"><i></i>Disabled</span></div>
@@ -129,6 +130,8 @@
       </section>
     </aside>
   </div>
+  {% elif view in ('markets','watchlist','quality','instrument','comparison') %}
+    {% include "markets.html" %}
   {% elif view == 'settings' %}
   <div class="panels settings">
     <form class="card stack" action="/settings" method="post">

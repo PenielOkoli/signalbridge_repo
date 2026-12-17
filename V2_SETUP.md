@@ -1,6 +1,6 @@
 # SignalBridge AI V2 · Windows setup
 
-Phase 1 runs locally on Windows with SQLite and one owner. There is no live trading, testnet, exchange data, hosted AI, Telegram or OAuth. Use the V2 launcher only. The repository root contains a separate V1 app that can resume legacy workers.
+Phase 2 runs locally on Windows with SQLite and one owner. The dashboard stays offline. A separate optional process can read public markets. Trading, testnet, hosted AI, Telegram and OAuth remain disabled. Use the V2 launcher only. The repository root contains a separate V1 app that can resume legacy workers.
 
 ## First installation
 
@@ -43,7 +43,9 @@ cd "/c/Dev/Business idea project/v2"
 
 Open [the dashboard](http://127.0.0.1:8021/). Use the same host and port throughout sign-in. **Ctrl+C** stops the server. The launcher defaults to 8020, which was occupied during verification. These commands use 8021 explicitly. If necessary change the port in both the command and the browser. No public bind option exists. Do not tunnel, deploy, proxy, share, or start the factory using another runner. Local HTTP relies on a trusted computer and browser.
 
-- **Overview** shows synthetic capital, offline venues, zero AI spending and experimental limits. No orders or risk rules execute.
+- **Overview** shows synthetic capital, cached feed health, zero AI spending and experimental limits. No orders or risk rules execute.
+- **Markets** defaults to USDT perpetuals. Select Spot for secondary coverage. Apply filters, sort with column headings or choose a ranking. Select a pair to request history, then choose a timeframe. Hover or tap for OHLCV, use +/− to zoom and the arrow keys to inspect older candles.
+- **Watchlist** keeps hourly collection active for saved pairs. **Exchange comparison** needs both venues' completed hourly candles for aligned 24-hour returns. **Data quality** shows freshness, gaps in field coverage and source errors.
 - **Settings** saves eight financial preferences. Use decimal points without currency or percent signs. The page describes the accepted ranges.
 - **Security** shows active sessions, lets you end another session, and links to recovery. Sign out ends the current session. Sessions expire after 30 minutes idle or 12 hours total.
 - **Activity** shows the most recent 200 recorded events in WAT.
@@ -78,10 +80,45 @@ cd "/c/Dev/Business idea project/v2"
 .venv/Scripts/python.exe -I -B -m unittest discover -s tests -v
 ```
 
+## Optional public collector
+
+For an existing Phase 1 installation keep your owner database and virtual environment. There are no new dependencies. Run the existing migration and start the dashboard in Windows Git Bash.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2 migrate
+.venv/Scripts/python.exe -B -m signalbridge_v2 --port 8021
+```
+
+Sign in at [Markets](http://127.0.0.1:8021/markets). The separate market schema initializes automatically. With no collector running, the dashboard can browse saved data and manage the watchlist offline. Empty feeds stay empty. To enable free public collection, leave the dashboard running and open a second Git Bash terminal.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2.collector --public
+```
+
+No key, sign-in, environment file, proxy or account is needed by the collector. Allow time for the first catalogs and tickers. The market pages refresh locally every 20 seconds with JavaScript. Reload manually without JavaScript. Use Ctrl+C to stop each process separately. Stopping the dashboard leaves an independently started collector running.
+
+For a separate live connectivity check, stop the continuous collector first. The following explicitly enabled command uses temporary market storage and prints operation status. It exercises all four catalogs, tickers, six BTC timeframes per feed, four BTC books and the MEXC perpetual funding schedule. A failed or skipped operation returns a nonzero process status.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2.collector --public --smoke
+```
+
+To populate the local cache just once instead, use the following alternative. The same storage flags work for continuous collection.
+
+```bash
+cd "/c/Dev/Business idea project/v2"
+.venv/Scripts/python.exe -B -m signalbridge_v2.collector --public --once --hours 12 --candles 300 --mib 512
+```
+
+See [market operation and containment](MARKET_DATA_SPEC.md). Public requests require direct HTTPS access. Check service availability and local clock if readings are stale. Respect regional restrictions and rate limits. Avoid changing hosts or disabling TLS verification.
+
 ## Troubleshooting
 
 - Only `SIGNALBRIDGE_V2_PAPER_CAPITAL_USD` is accepted under the V2 prefix. It seeds a **new** preferences row only. Change saved values through Settings. Use a clean terminal without V1 environment scripts.
 - A database, path or schema refusal is intentional. Preserve unexpected files. Do not move V1 artifacts into V2 or bypass storage checks. Review [V2_DATABASE.md](V2_DATABASE.md).
 - If the owner already exists, sign in or use local recovery. Do not delete the database to regain access.
 
-See [architecture](V2_ARCHITECTURE.md) and [the verification report](PHASE_1_REPORT.md).
+See [architecture](V2_ARCHITECTURE.md) and [the verification report](PHASE_2_REPORT.md).

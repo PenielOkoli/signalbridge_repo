@@ -81,3 +81,28 @@ After restoring, check Settings and Activity. Server shutdown before restoration
 Timestamps use UTC epoch seconds. Views convert through `Africa/Lagos` using timezone data. The latest 200 entries appear in Activity. The full history remains local. The event log is application-managed and is not tamper-proof against users with filesystem access.
 
 A future PostgreSQL adapter can retain the validation, identity, event vocabulary and logical export format. Replace connection management, SQLite pragmas, row ordering, placeholder syntax, integer identity generation and migration tooling. Use fixed-scale numeric columns, unique singleton constraints and row locking or equivalent conditional transactions. Verify migration in a separate database and run the same concurrency, restoration and authorization tests before switching. No PostgreSQL service or ORM is used today.
+
+
+## Phase 2 market storage
+
+The existing owner schema, identity checks, activity history, recovery flow and 32 MiB backup format are unchanged. Market storage has a different application ID (0x53424D32), an independent user_version and no foreign keys to the owner. The private code path never attaches the market file to the owner connection. The collector never opens the owner store.
+
+The first authenticated market view or normal collector startup migrates `v2/.market/markets.sqlite3`. The smoke command uses a temporary database. The entire .market directory, SQLite sidecars and collector.lock are ignored by Git. Protect this directory because watch choices can be personal. Neither the watchlist nor reconstructible history is included in owner backups. Restoring an owner snapshot leaves the local watchlist and cached quotes unchanged. Keep the market database on this machine if you want to preserve watches. For a manual copy, stop both processes and preserve the whole directory on trusted storage.
+
+| Market version | Tables | Invariants |
+|---|---|---|
+| 1 | instruments, latest | Unique venue, kind, native symbol. Stable IDs across catalog changes. Latest payload, receipt, source, latency and sanitized errors. |
+| 1 | candles | Unique instrument, frame and UTC opening millisecond. Exact OHLCV text and completion bit. Secondary index for aligned returns. |
+| 1 | funding, open_interest | Per-instrument timestamp keys and time indexes for retention. Nullable supplemental next funding time or OI value. |
+| 1 | health | Last attempt, last success, latency and error per venue, product and job. |
+| 2 | watchlist, demand, details | Persistent watches and deduplicated, expiring detail requests. One current book or funding schedule per instrument. |
+
+Migrations run under BEGIN IMMEDIATE and reject unrelated databases or unsupported versions. The market store uses foreign keys, WAL, trusted_schema off and batched writes. Decimal values are encoded as strings in JSON or in TEXT columns. SQL null and JSON null retain unavailable values. All market timestamps use UTC milliseconds. Existing owner timestamps remain UTC seconds. Keep the market path free from unrelated files, hard links, junctions and symlinks.
+
+### Capacity
+
+The collector accepts --hours 1–168 (default 12) for samples, detail snapshots and detail health, --candles 30–1000 (default 300) for each timeframe window, and --mib 64–4096 (default 512) for the collector connection's SQLite main-file page limit. The pruning pass runs at startup and every five minutes. Current metadata, inactive IDs, watches and latest records survive history pruning. SQLite reuses freed pages. The physical file need not shrink.
+
+For planning, 2,000 perpetuals × 360 two-minute buckets × 2 series gives up to 1.44 million sample rows in 12 hours. At an estimated 60–120 bytes per row including indexes, that is about 82–165 MiB. Fifty watched pairs × 300 hourly candles × 150 bytes is about 2.1 MiB. Extra selected frames add similar costs per frame. A 5,000-row universe at 2 KiB per combined metadata and ticker row adds about 10 MiB. These estimates exclude page slack, WAL bursts and temporary files. Actual size varies with payloads and activity.
+
+The page limit is a writer guard, not a directory quota. Dashboard writes use the 512 MiB default. WAL and shared memory are additional, and SQLite cannot lower the cap below the current page count. A full database may stop a worker. Stop collection, ensure adequate free disk, then retry with shorter retention or a larger cap. Never delete the owner database to resolve market capacity issues. See [setup](V2_SETUP.md) and [collection policy](MARKET_DATA_SPEC.md).

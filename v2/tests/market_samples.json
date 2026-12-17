@@ -1,0 +1,4 @@
+{
+  "spot": {"symbol":"BTCUSDT","lastPrice":"46263.71","openPrice":"46079.37","priceChangePercent":"0.00400048","priceChange":"184.34","bidPrice":"46260.38","askPrice":"46260.41","volume":"1732.461487","quoteVolume":null,"openTime":1641349500000,"closeTime":1641349582808},
+  "perp": {"symbol":"BTC_USDT","lastPrice":109167.1,"volume24":954830625,"amount24":10374579341.00211,"holdVol":381485808,"riseFallRate":0.014,"riseFallValue":1510.6,"timestamp":1761883095759,"fairPrice":109168.9,"fundingRate":0}
+}

@@ -1,6 +1,6 @@
-# SignalBridge AI V2 · Phase 1 architecture
+# SignalBridge AI V2 · Phase 2 architecture
 
-V2 is a local, single-owner FastAPI application. It serves server-rendered HTML and a small protected JSON status endpoint. SQLite is the only identity and preference store. The application has no worker, exchange, execution client, hosted AI adapter, Telegram client, external identity service or Next.js proxy.
+V2 is a local, single-owner FastAPI application. It serves server-rendered HTML and a protected JSON status endpoint. SQLite stores identity and preferences separately from public market data. The dashboard starts no worker. There is no execution client, hosted AI adapter, Telegram client, external identity service or Next.js proxy.
 
 ```text
 Windows Git Bash → dedicated V2 launcher → CPython offline guard
@@ -12,10 +12,23 @@ Both paths → Store transaction → independent SQLite database + activity hist
                               → restricted backup directory for logical snapshots
 ```
 
+## Public market boundary
+
+```text
+Explicit collector --public → scoped audit hook → HTTPS GET → Bybit / MEXC
+                           → adapters → .market/markets.sqlite3
+Offline FastAPI → owner check → cached market views + local canvas
+                → CSRF check → watchlist and bounded detail demand
+```
+
+`collector.py` runs independently. Its two workers use `public_http.py` and `feeds.py`. Neither network module is imported by the dashboard. The shared interval definitions and SQLite repository have no networking dependency. Only the offline process accesses owner state. `market_views.py` provides filtered snapshots and display context. The local chart and polling code run under the existing script hash policy with connect-src limited to self. No third-party resource is needed.
+
+Polling and /status check the session and absolute and idle deadlines without renewing idle time. Market writes occur inside the owner authorization scope but commit to a separate SQLite file. No cross-file atomic transaction is assumed. Data quality is independent of dashboard health. [Market specification](MARKET_DATA_SPEC.md) defines the trust boundary, refresh cycle and normalization. [Field mapping](EXCHANGE_FIELD_MAPPING.md) lists every public endpoint.
+
 ## Containment retained
 
 - Use [the supported startup command](V2_SETUP.md). The module entry point builds the asyncio loop for Windows before installing the offline hook. CLI maintenance installs the guard before loading storage and identity services. The app factory itself has no module-level instance and never changes another caller's interpreter.
-- `offline.py` rejects audited client connects, DNS resolution, datagram sends, non-loopback binds and common subprocess calls. No public binding, proxy trust, reload, interactive API docs, access log, WebSocket server or new worker is enabled. No V1 runtime, session, key, hosted inference or account adapter is imported.
+- In the dashboard, `offline.py` rejects audited client connects, DNS resolution, datagram sends, non-loopback binds and common subprocess calls. No public binding, proxy trust, reload, interactive API docs, access log, WebSocket server or dashboard worker is enabled. No V1 runtime, session, key, hosted inference or account adapter is imported.
 - `config.py` reads only the supported capital seed. Other V2-prefixed settings cause refusal. V1 settings cannot override policies or cause a restart. No environment files are loaded. The application has no credential entry fields for integrations.
 - The guard protects the supported Python runtime. It does not isolate hostile native code or compromised dependencies. The checkout, interpreter, browser, Windows user and storage hierarchy must be trusted. No firewall or deployment changes were made.
 
@@ -31,7 +44,7 @@ Local recovery uses a separately scoped code. Success replaces the password, con
 
 ### Sessions, CSRF and throttling
 
-- A successful login creates a fresh 256-bit random opaque token. Only its digest is stored. Each protected operation joins the session to the singleton owner, requires an initialized password, checks expiry and performs its work in the same transaction. No owner ID from the browser selects the principal.
+- A successful login creates a fresh 256-bit random opaque token. Only its digest is stored. Each protected operation joins the session to the singleton owner, requires an initialized password and checks expiry. The owner transaction stays open during protected work. Market storage uses a separate connection. No owner ID from the browser selects the principal.
 - Sessions expire after 30 minutes idle or 12 hours absolute. They survive a restart until revoked or expired. Sign out deletes the current record. A distinct numeric row ID allows the owner to revoke another session without exposing a bearer token.
 - Cookies are host-only, HttpOnly, SameSite Strict and scoped to the root path. This is a loopback HTTP app. Cookies do not set Secure. Cookies are shared across ports on a host, so do not run untrusted services alongside it. No public-network use is supported.
 - A random per-process signing key binds the form HMAC to the authenticated token or an anonymous HttpOnly cookie. Every POST requires the form proof and a matching loopback Origin, including the actual port. Requests with a missing or null Origin fail. Old forms must be refreshed after restart. Same-origin referrer policy supports native browser form submissions. See [OWASP CSRF prevention](https://cheatsheetseries.owasp.org/cheatsheets/Cross-Site_Request_Forgery_Prevention_Cheat_Sheet.html).
@@ -50,6 +63,8 @@ Local recovery uses a separately scoped code. Success replaces the password, con
 | GET `/security`, POST `/sessions/revoke`, POST `/logout` | Inspect sessions, revoke another session or end the current session. |
 | GET `/activity` | Owner-only list of recent local security and configuration events. |
 | GET and POST `/backups` | List local snapshots and create a new one. Restore is restricted to the CLI. |
+| GET `/markets`, `/watchlist`, `/comparison`, `/quality`, `/instrument` | Authenticated local data. Poll mode returns 401 after expiration. |
+| POST `/market-action` | Owner and CSRF required. Add or remove a watch, request a chart or request depth by numeric local instrument ID. |
 
 ## Changes from V1
 
@@ -93,4 +108,4 @@ Starting capital defaults to $100.00. Currency is USD, timezone is Africa/Lagos,
 | `Notifications` | Accept a notification for future delivery. |
 | `HistoricalBacktest` | Replay supplied observations with synthetic capital. |
 
-The contracts reserve boundaries for later review. They do not define fill behavior, data sourcing, authorization or a complete accounting model. See [the Phase 1 report](PHASE_1_REPORT.md) for test evidence and remaining work.
+The contracts reserve boundaries for later review. The collector writes bulk public records separately from these future analysis contracts. See [the Phase 2 report](PHASE_2_REPORT.md) for test evidence and remaining work.

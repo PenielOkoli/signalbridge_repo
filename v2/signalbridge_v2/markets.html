@@ -1,0 +1,152 @@
+{% macro when(t) %}{{ local_time(t//1000) if t else '—' }}{% endmacro %}
+{% macro change(value) %}{% if value is none %}—{% else %}<span class="{{ 'gain' if value|float >= 0 else 'loss' }}">{{ fmt(value,1,4) }}%</span>{% endif %}{% endmacro %}
+{% macro action(row,act,label,tf='1h',style='plain') %}
+<form method="post" action="/market-action">
+  {{ token() }}<input type="hidden" name="id" value="{{ row.id }}">
+  <input type="hidden" name="action" value="{{ act }}"><input type="hidden" name="frame" value="{{ tf }}">
+  <button class="{{ style }}">{{ label }}</button>
+</form>
+{% endmacro %}
+{% macro watch(row,tf='1h') %}
+  {% if row.watched %}{{ action(row,'remove','Remove',tf) }}
+  {% elif row.active %}{{ action(row,'watch','+ Watch',tf) }}{% endif %}
+{% endmacro %}
+{% macro symbol(row) %}
+  {% if row.active %}{{ action(row,'history',row.pair,'1h','pair') }}
+  {% else %}<a href="/instrument?id={{ row.id }}">{{ row.pair }}</a>{% endif %}
+  <small>{{ row.venue }} · {{ row.kind }}{% if not row.active %} · inactive{% endif %}</small>
+{% endmacro %}
+{% macro state(row) %}
+  <span class="pill {{ row.state }}">{{ row.state }}</span>
+  {% if row.age is not none %}<small>{{ row.age }}s ago</small>{% endif %}
+{% endmacro %}
+<div id="market">
+  <div class="feed-grid">
+    {% for f in feeds %}
+    <section class="card">
+      <div class="title"><b>{{ f.venue }} · {{ f.kind }}</b><span class="pill {{ f.state }}">{{ f.state }}</span></div>
+      <small>{{ when(f.success) if f.success else 'No successful refresh' }}</small>
+      {% if view=='quality' %}
+        <p>Bulk latency {{ f.latency if f.latency is not none else '—' }} ms</p>
+        <p>{{ f.total }} active · {{ f.stale }} stale · {{ f.partial }} incomplete</p>
+        <p>Catalog {{ when(f.metadata) }}</p>
+        {% if f.error %}<p class="loss">{{ f.error }}</p>{% endif %}
+      {% endif %}
+    </section>
+    {% endfor %}
+  </div>
+  <div class="sync"><span>Local cache · {{ when(now) }}</span><span id="refresh-state" role="status">Refresh every 20s</span></div>
+  {% if not feeds|selectattr('state','ne','offline')|list %}
+    <p class="message">Collector offline. Start the optional public collector in Git Bash to update prices. Any saved quotes remain visible.</p>
+  {% endif %}
+  {% if view=='instrument' %}
+    <section class="card">
+      <div class="tools">
+        <div class="grow"><div class="eyebrow">{{ item.venue }} · {{ item.kind }} · {{ item.symbol }}</div>
+        <h2>{{ item.pair }} &nbsp; {{ fmt(item.last) }} <small>USDT</small></h2></div>
+        {{ state(item) }} {{ watch(item,frame) }}
+      </div>
+      <div class="tools">
+        {% if item.active %}
+          {% for tf in frames %}{{ action(item,'history',tf,tf,'selected' if tf==frame else 'plain') }}{% endfor %}
+        {% endif %}
+      </div>
+      {% if bars %}
+        <div id="chart" data-bars="{{ bars|tojson|forceescape }}" data-step="{{ step }}">
+          <canvas tabindex="0" aria-label="Candlesticks and volume. Use arrows to inspect and plus or minus to zoom."></canvas>
+          <div class="tools">
+            <output id="readout" class="grow"></output>
+            <button class="plain" type="button" data-scale="-1" aria-label="Zoom out">−</button>
+            <button class="plain" type="button" data-scale="1" aria-label="Zoom in">+</button>
+          </div>
+        </div>
+        <p>{{ frame }} · {{ bars|length }} candles · {{ gaps }} missing intervals · Last open {{ when(bars[-1][0]) }}. Hollow bars are unconfirmed. Blank intervals have no data.</p>
+      {% else %}<p>No {{ frame }} history stored yet. Select a timeframe to request it from the collector.</p>{% endif %}
+      {% for job in (frame,'funding','book') %}
+        {% set check=jobs.get((item.venue,item.kind,item.id|string ~ ':' ~ job)) %}
+        {% if check %}<small>{{ job }} · last success {{ when(check.success) }} · {{ check.latency }} ms {{ check.error or '' }}</small>{% endif %}
+      {% endfor %}
+    </section>
+    <section class="card">
+      <h2>Market snapshot</h2>
+      <p>Native returns use venue-specific references. Aligned returns use closed hourly candles ending {{ when(edge) }}.</p>
+      <dl>
+        {% for field,label in [('mark','Mark'),('index','Index'),('bid','Bid'),('ask','Ask'),('spread','Spread'),('open','24h open'),('high','24h high'),('low','24h low'),('change','Native change'),('volume','Base volume'),('turnover','Turnover · USDT'),('oi','OI · base'),('oi_value','OI value · quote'),('interval','Funding · minutes'),('multiplier','Base per contract'),('tick','Price tick'),('step','Base step'),('minimum','Min. base quantity'),('latency','Latency · ms')] %}
+          <div><dt>{{ label }}</dt><dd>{{ fmt(item.get(field)) }}</dd></div>
+        {% endfor %}
+        <div><dt>Native return</dt><dd>{{ change(item.native_pct) }}</dd></div>
+        <div><dt>Aligned 24h</dt><dd>{{ change(item.rolling) }}</dd></div>
+        <div><dt>Funding</dt><dd>{{ fmt(item.funding,100) }}{% if item.funding is not none %}%{% endif %}</dd></div>
+        {% for field,label in [('source','Source'),('received','Receipt'),('next_funding','Next funding'),('listed','Listed')] %}
+          <div><dt>{{ label }}</dt><dd>{{ when(item.get(field)) }}</dd></div>
+        {% endfor %}
+        <div><dt>Trading status</dt><dd>{{ 'Active' if item.active else 'Inactive' }} · {{ item.status or '—' }}</dd></div>
+      </dl>
+      {% if details.funding is defined %}<p>Funding schedule retrieved {{ when(details.funding.received) }}.</p>{% endif %}
+      <p>Missing or suspect ticker fields · {{ item.get('missing',[])|join(', ') or '—' }} {{ item.error or '' }}</p>
+      <div class="item"><h2>Order book · top 20</h2>{% if item.active %}{{ action(item,'book','Request depth',frame) }}{% endif %}</div>
+      {% if details.book is defined %}
+        <p>Snapshot {{ when(details.book.received) }}{% if now-details.book.received>75000 %} · stale{% endif %}</p>
+        <table><thead><tr><th>Bid</th><th>Base</th><th>Ask</th><th>Base</th></tr></thead><tbody>
+        {% for i in range([details.book.bids|length,details.book.asks|length]|max) %}
+          <tr>{% for side in (details.book.bids,details.book.asks) %}{% for value in (side[i] if i<side|length else [none,none]) %}<td>{{ fmt(value) }}</td>{% endfor %}{% endfor %}</tr>
+        {% endfor %}
+        </tbody></table>
+      {% else %}<p>Depth is collected only on request.</p>{% endif %}
+    </section>
+  {% else %}
+    <section class="card">
+      <form class="filters" method="get" action="/{{ view }}">
+        <label class="grow">Search<input name="q" placeholder="Symbol or pair" value="{{ q }}" maxlength="40"></label>
+        {% if view!='comparison' %}<label>Exchange<select name="venue">{% for v in ('','Bybit','MEXC') %}<option value="{{ v }}" {% if v==venue %}selected{% endif %}>{{ v or 'Both' }}</option>{% endfor %}</select></label>{% endif %}
+        <label>Market<select name="kind">{% for k in ('perp','spot','') %}<option value="{{ k }}" {% if k==kind %}selected{% endif %}>{{ {'perp':'Perpetual','spot':'Spot','':'All'}[k] }}</option>{% endfor %}</select></label>
+        {% if view!='comparison' %}<label>Rank by<select name="sort">{% for k,label in sorts.items() %}<option value="{{ k }}" {% if k==sort %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>{% endif %}
+        <button>Apply</button>
+      </form>
+      <p>{{ total }} results · Choose a pair to load candles. Native returns use different windows. Gainers and losers use a single market, defaulting to Bybit perpetual.</p>
+      {% if view=='comparison' %}<p>Aligned returns end {{ when(edge) }}. Watch both contracts for hourly coverage. A divergence flags nearby prices with a native gap of at least 1 percentage point.</p>{% endif %}
+      {% if items %}
+      <div class="scroll" tabindex="0">
+        <table class="prices"><thead><tr>
+          {% if view=='comparison' %}
+            <th>Bybit / MEXC</th><th>Last</th><th>Native</th><th>Aligned 24h</th><th>Quality</th><th>Checks</th>
+          {% elif view=='quality' %}
+            <th>Market</th><th>Status</th><th>Source</th><th>Received</th><th>Latency</th><th>Issues</th>
+          {% else %}
+            {% for k,label in [('pair','Market'),('last','Last'),('native_pct','Native'),('turnover','Turnover'),('funding','Funding'),('oi','OI · base'),('listed','Listed'),('received','Quality')] %}
+              <th><a href="{{ link(sort=k) }}">{{ label }} ↕</a></th>
+            {% endfor %}<th>List</th>
+          {% endif %}
+        </tr></thead><tbody>
+        {% if view=='comparison' %}
+          {% for a,b,flags in items %}
+            {% for row in (a,b) %}
+              <tr><td>{{ symbol(row) }}</td><td>{{ fmt(row.last) }}</td><td>{{ change(row.native_pct) }}</td><td>{{ change(row.rolling) }}</td><td>{{ state(row) }}</td>
+              {% if loop.first %}<td rowspan="2">{{ flags|join(', ') or '—' }}</td>{% endif %}</tr>
+            {% endfor %}
+          {% endfor %}
+        {% else %}
+          {% for row in items %}
+          <tr><td>{{ symbol(row) }}</td>
+            {% if view=='quality' %}
+              <td>{{ state(row) }}</td><td>{{ when(row.source) }}</td><td>{{ when(row.received) }}</td><td>{{ row.latency if row.latency is not none else '—' }} ms</td>
+              <td>{{ row.error or '' }} {{ row.get('missing',[])|join(', ') or '—' }}</td>
+            {% else %}
+              <td>{{ fmt(row.last) }}</td><td>{{ change(row.native_pct) }}</td><td>{{ fmt(row.turnover,1,2) }}</td>
+              <td>{{ fmt(row.funding,100,5) }}{% if row.funding is not none %}%{% endif %}</td><td>{{ fmt(row.oi,1,3) }}</td>
+              <td>{{ when(row.listed) }}</td><td>{{ state(row) }}</td><td>{{ watch(row) }}</td>
+            {% endif %}
+          </tr>
+          {% endfor %}
+        {% endif %}
+        </tbody></table>
+      </div>
+      <div class="item">
+        {% if page>1 %}<a href="{{ link(page=page-1) }}">← Previous</a>{% endif %}<span>Page {{ page }}</span>
+        {% if page*30<total %}<a href="{{ link(page=page+1) }}">Next →</a>{% endif %}
+      </div>
+      {% elif view=='watchlist' %}<p>Choose + Watch in <a href="/markets">Markets</a> to follow a pair.</p>
+      {% else %}<p>No matching cached instruments. Check the filters and collector status.</p>{% endif %}
+    </section>
+  {% endif %}
+</div>

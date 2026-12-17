@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
+from . import market_views
 from .backups import create_backup, inventory
 from .config import ConfigurationError, InvalidPreferences, load_settings
 from .dashboard import render, snapshot, STYLES, SCRIPT_HASH
@@ -22,8 +23,8 @@ from .storage import Store, audit, preferences, save_preferences
 SESSION = "sbv2_session"
 GUEST = "sbv2_guest"
 AUTH = {"setup", "login", "recover"}
-PAGES = {"", "status", "security", "settings", "activity", "backups"}
-ACTIONS = {"logout", "sessions/revoke", "settings", "backups"}
+PAGES = {"", "status", "security", "settings", "activity", "backups", *market_views.VIEWS}
+ACTIONS = {"logout", "sessions/revoke", "settings", "backups", "market-action"}
 LIMIT = 8192
 
 
@@ -66,7 +67,7 @@ def create_app() -> FastAPI:
             "Cache-Control": "no-store",
             "Content-Security-Policy": (
                 f"default-src 'none'; style-src 'self'; script-src 'sha256-{SCRIPT_HASH}'; "
-                "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+                "connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
             ),
             # A no-referrer document can send Origin: null on native form POST.
             "Referrer-Policy": "same-origin",
@@ -90,11 +91,12 @@ def create_app() -> FastAPI:
         host = request.headers.get("host", "")
         server = request.scope.get("server")
         with store.transaction() as db:
-            active = session(db, token)
+            poll = not post and request.query_params.get("poll") == "1"
+            active = session(db, token, touch=not poll and route!="status")
             registered = owner(db) is not None
             if route not in AUTH and not active:
                 audit(db, "Access denied")
-                if post or route == "status":
+                if post or route == "status" or poll:
                     return JSONResponse({"detail": "Sign in required."}, status_code=401)
                 return RedirectResponse("/login" if registered else "/setup", 303)
 
@@ -108,6 +110,11 @@ def create_app() -> FastAPI:
                 context = {}
                 if view in {"overview", "settings"}:
                     context["prefs"] = preferences(db)
+                elif view in market_views.VIEWS:
+                    try:
+                        context = market_views.context(view,request.query_params)
+                    except ValueError:
+                        return Response("Unknown instrument or filter. Return to Markets.",status_code=400)
                 elif view == "security":
                     context["sessions"] = db.execute("""SELECT id,created,last_seen,expires FROM sessions
                         WHERE owner_id=1 AND expires>? AND last_seen>? ORDER BY id DESC""",
@@ -163,6 +170,12 @@ def create_app() -> FastAPI:
                 cookie(response, SESSION, new_token or "", SESSION_LIFETIME if new_token else 0)
                 cookie(response, GUEST, "", 0)
                 return response
+
+            if route == "market-action":
+                try:
+                    return RedirectResponse(market_views.action(form),303)
+                except ValueError:
+                    return Response("Invalid market selection. Refresh and retry.",status_code=422)
 
             if route == "settings":
                 try:
