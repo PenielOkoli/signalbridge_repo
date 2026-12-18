@@ -35,7 +35,7 @@
   </div>
   {% if current %}
   <nav class="wrap" aria-label="Workspace">
-    {% for key, label in [('overview','Overview'), ('discovery','Discovery'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
+    {% for key, label in [('overview','Overview'), ('discovery','Discovery'), ('news','News'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
       <a href="/{{ '' if key == 'overview' else key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -130,6 +130,8 @@
       </section>
     </aside>
   </div>
+  {% elif view == 'news' %}
+    {% include "news.html" %}
   {% elif view == 'discovery' %}
     {% include "discovery.html" %}
   {% elif view in ('markets','watchlist','quality','instrument','comparison') %}

@@ -1,0 +1,42 @@
+{% macro when(t) %}{{ local_time(t//1000) if t else 'Unknown' }}{% endmacro %}
+<div id="market">
+  <div class="sync"><span>Official notices · Local cache · Research only</span>
+    <span id="refresh-state" role="status">Refresh every 20s</span></div>
+  {% if unavailable %}<p class="loss">News storage unavailable. Check the collector.</p>{% endif %}
+  <div class="feed-grid">
+    {% for name in sources %}
+      {% set h = health.get(name) %}
+      <section class="card">
+        <div class="title"><h3>{{ name }}</h3>
+        {% if not h %}<span class="pill">No checks</span>
+        {% elif not h.success or h.success!=h.attempt %}<span class="pill stale">Failed</span>
+        {% elif now-h.success>900000 %}<span class="pill stale">Stale</span>
+        {% elif h.message!='OK' %}<span class="pill">Partial</span>
+        {% else %}<span class="pill fresh">Fresh</span>{% endif %}</div>
+        <p>{{ 'Exchange announcements' if name=='Bybit' else 'Service incidents' }}</p>
+        {% if h %}<small>Last success · {{ when(h.success) }}<br>Last check · {{ when(h.attempt) }} · {{ h.message }}</small>{% endif %}
+      </section>
+    {% endfor %}
+  </div>
+  {% if not health and not unavailable %}<section class="card"><h2>Start public collection</h2>
+  <code class="command">.venv/Scripts/python.exe -B -m signalbridge_v2.news --public</code></section>{% endif %}
+  <section class="card">
+    <form class="filters" action="/news" method="get">
+      <label class="grow">Headline search<input name="q" value="{{ q }}" placeholder="BTC, listing, maintenance" maxlength="48"></label>
+      {% for field,label,options,chosen in [('source','Source',sources,source),('kind','Event',kinds,kind)] %}
+      <label>{{ label }}<select name="{{ field }}"><option value="">All</option>
+      {% for opt in options %}<option {% if opt==chosen %}selected{% endif %}>{{ opt }}</option>{% endfor %}
+      </select></label>{% endfor %}
+      <button>Apply</button><a href="/news">Reset</a>
+    </form>
+    <p>Up to 100 latest notices, ordered by local observation. Headline categories are approximate. Check the original notice before drawing conclusions.</p>
+    {% for event in events %}
+      <article class="card">
+        <div class="eyebrow">{{ event.source }} · {{ event.kind }}{% if event.state %} · {{ event.state }}{% endif %}</div>
+        <h3>{{ event.title }}</h3>
+        <p>Published · {{ when(event.published) }} &nbsp; Observed locally · {{ when(event.seen) }}</p>
+        <small>Source address · <code class="command">{{ event.url }}</code></small>
+      </article>
+    {% else %}<p>No matching notices in the local cache.</p>{% endfor %}
+  </section>
+</div>

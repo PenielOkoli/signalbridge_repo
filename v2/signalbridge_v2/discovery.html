@@ -32,6 +32,14 @@
       <p>{{ label }} · {{ f.present }}/{{ f.required }} closed bars available
       {% if f.missing_close %} · First missing close {{ when(f.missing_close) }}{% if f.latest_missing %} · Latest close missing{% endif %}{% endif %}</p>
     {% endfor %}
+    {% if headlines is defined %}
+    <details><summary>Headline matches at scan time · {{ headlines|length }}</summary>
+      <p>Explicit ticker mentions in the prior seven days of retained local coverage. A match cannot establish cause or asset identity. Scores are unchanged.</p>
+      {% for item in headlines %}<p>{{ item.source }} · {{ when(item.seen) }} · {{ item.title }}</p>
+      {% else %}<p>No matching local evidence available.</p>{% endfor %}
+      <a href="/news">Review current feeds</a>
+    </details>
+    {% endif %}
     {% if detail.get('assessment') %}
     {% set a = detail.assessment %}
     <section aria-label="Setup assessment">

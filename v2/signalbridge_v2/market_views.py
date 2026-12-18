@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from .market_store import ROOT, MarketStore, FRAMES, clock, compare, quality
 
-VIEWS = {"discovery":"Opportunity discovery","markets":"Markets","watchlist":"Watchlist","comparison":"Exchange comparison",
+VIEWS = {"news":"News and events","discovery":"Opportunity discovery","markets":"Markets","watchlist":"Watchlist","comparison":"Exchange comparison",
          "quality":"Data quality","instrument":"Instrument"}
 SORTS = {"turnover":"Highest turnover","native_pct":"Top gainers","losers":"Top losers",
          "listed":"Recently listed","last":"Last price","funding":"Funding","oi":"Open interest",
@@ -145,9 +145,17 @@ def comparison(items):
 
 
 def context(view, params):
+    if view=="news":
+        from .news_store import context as news_context
+        return news_context(params,clock())
     if view=="discovery":
         from .discovery_views import context as discovery_context
-        return dict(discovery_context(params,clock()),fmt=fmt)
+        page = dict(discovery_context(params,clock()),fmt=fmt)
+        if page.get("detail"):
+            from .news_store import related
+            detail = page["detail"]
+            page["headlines"] = related(detail["instrument"]["symbol"],detail["as_of"])
+        return page
     store = MarketStore()
     now = clock()
     with store.db() as db:
