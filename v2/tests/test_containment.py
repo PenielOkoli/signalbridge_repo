@@ -212,6 +212,9 @@ class ContainmentTests(IsolatedInstallation):
                 if not attempt:
                     client = self.setup_owner(port)
                 client.port = port
+                if attempt:
+                    self.assertEqual(client.request("/status")[0],401)
+                    self.assertEqual(client.login()[0],303)
                 status = json.loads(client.request("/status")[1])
                 self.assertTrue(status["paper_only"])
                 self.assertEqual(status["execution"], "disabled")

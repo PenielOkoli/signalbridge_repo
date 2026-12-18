@@ -141,6 +141,8 @@ with store.transaction() as conn:
         self.env["SIGNALBRIDGE_V2_PAPER_CAPITAL_USD"] = "999"
         with self.running() as port:
             a.port = port
+            self.assertEqual(a.request("/status")[0],401)
+            self.assertEqual(a.login()[0],303)
             status = json.loads(a.request("/status")[1])
             self.assertEqual(status["currency"], "USD")
             self.assertEqual(status["paper_capital_usd"], "456.78")
@@ -271,6 +273,8 @@ with store.transaction() as conn:
         self.cli("restore", name, success=False)
         with self.running() as port:
             second.port = port
+            self.assertEqual(second.request("/status")[0],401)
+            self.assertEqual(second.login()[0],303)
             self.assertEqual(json.loads(second.request("/status")[1])["paper_capital_usd"], "456.78")
             self.assertIn("Restore rejected", second.request("/activity")[1])
 

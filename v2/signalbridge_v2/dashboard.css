@@ -228,3 +228,7 @@ td { overflow-wrap: anywhere; }
   .draft { color: #f9dc99; background: #483b1d; }
   .refresh:hover { background: var(--field); }
 }
+
+body.locked > :not(#connection) { display:none !important; }
+#connection[hidden] { display:none !important; }
+#connection { margin:12vh auto; max-width:36rem; }

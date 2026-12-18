@@ -18,7 +18,11 @@
   <title>{{ title }} · SignalBridge AI</title>
   <link rel="stylesheet" href="/dashboard.css">
 </head>
-<body>
+<body data-boot="{{ boot }}" data-protected="{{ 1 if current else 0 }}">
+<section id="connection" role="status" class="wrap card" hidden>
+  <h1>Checking dashboard connection</h1>
+  <p>Local data is hidden. This tab will reconnect automatically.</p>
+</section>
 <header>
   <div class="wrap bar">
     <div class="brand">
@@ -35,7 +39,7 @@
   </div>
   {% if current %}
   <nav class="wrap" aria-label="Workspace">
-    {% for key, label in [('overview','Overview'), ('discovery','Discovery'), ('news','News'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
+    {% for key, label in [('overview','Overview'), ('discovery','Discovery'), ('news','News'), ('fundamentals','Fundamentals'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
       <a href="/{{ '' if key == 'overview' else key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -130,6 +134,8 @@
       </section>
     </aside>
   </div>
+  {% elif view == 'fundamentals' %}
+    {% include "fundamentals.html" %}
   {% elif view == 'news' %}
     {% include "news.html" %}
   {% elif view == 'discovery' %}
@@ -167,7 +173,7 @@
   {% elif view == 'security' %}
   <section class="card">
     <h2>Active sessions</h2>
-    <p>Sessions expire after 30 minutes of inactivity or 12 hours after sign-in. Sign out above to end this session.</p>
+    <p>Stopping or restarting the dashboard signs out all sessions. Sessions expire after 30 minutes of inactivity or 12 hours after sign-in. Sign out above to end this session.</p>
     {% for item in sessions %}
       <div class="item">
         <div><strong>{{ 'This session' if item.id == current else 'Other session' }}</strong>

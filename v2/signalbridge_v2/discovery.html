@@ -32,6 +32,9 @@
       <p>{{ label }} · {{ f.present }}/{{ f.required }} closed bars available
       {% if f.missing_close %} · First missing close {{ when(f.missing_close) }}{% if f.latest_missing %} · Latest close missing{% endif %}{% endif %}</p>
     {% endfor %}
+    {% if x.symbol.endswith('USDT') %}
+    <a href="/fundamentals?q={{ x.symbol[:-4].rstrip('_')|urlencode }}">Search fundamentals by ticker · verify asset identity</a>
+    {% endif %}
     {% if headlines is defined %}
     <details><summary>Headline matches at scan time · {{ headlines|length }}</summary>
       <p>Explicit ticker mentions in the prior seven days of retained local coverage. A match cannot establish cause or asset identity. Scores are unchanged.</p>

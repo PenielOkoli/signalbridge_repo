@@ -1,4 +1,5 @@
 """Single-owner loopback HTTP boundary. No external clients or worker lifecycle."""
+from contextlib import asynccontextmanager
 import hashlib
 import hmac
 import secrets
@@ -53,7 +54,22 @@ def create_app() -> FastAPI:
     load_settings()
     store = Store()
     signing_key = secrets.token_bytes(32)
-    app = FastAPI(title="SignalBridge AI V2", version=__version__, docs_url=None,
+    boot = secrets.token_hex(16)
+
+    def invalidate():
+        with store.transaction() as db:
+            db.execute("DELETE FROM sessions")
+
+    @asynccontextmanager
+    async def lifespan(_app):
+        # Startup also covers power loss and forced termination on Windows.
+        invalidate()
+        try:
+            yield
+        finally:
+            invalidate()
+
+    app = FastAPI(lifespan=lifespan, title="SignalBridge AI V2", version=__version__, docs_url=None,
                   redoc_url=None, openapi_url=None, redirect_slashes=False)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
@@ -78,6 +94,12 @@ def create_app() -> FastAPI:
     @app.get("/health")
     async def health():
         return {"status": "healthy", "version": __version__}
+
+    @app.get("/session-check")
+    def heartbeat(request: Request):
+        with store.transaction() as db:
+            active = session(db, request.cookies.get(SESSION,""), touch=False)
+            return {"boot":boot,"signed_in":active is not None}
 
     @app.get("/dashboard.css")
     async def stylesheet():
@@ -131,7 +153,7 @@ def create_app() -> FastAPI:
                     notice = notices.get(view, "")
                 if view == "login" and request.query_params.get("recovered") == "1":
                     notice = "Password reset. Sign in with your new password."
-                html = render(view, csrf, active["id"] if active else None, error, notice, **context)
+                html = render(view, csrf, active["id"] if active else None, error, notice, boot=boot, **context)
                 response = HTMLResponse(html, status_code=status)
                 if not active:
                     cookie(response, GUEST, guest, 900)

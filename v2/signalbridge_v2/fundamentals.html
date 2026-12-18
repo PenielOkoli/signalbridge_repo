@@ -1,0 +1,43 @@
+{% macro when(t) %}{{ local_time(t//1000) if t else 'No snapshot' }}{% endmacro %}
+{% macro pct(v) %}{{ fmt(v,100,2) }}{{ '%' if v is not none }}{% endmacro %}
+<div id="market">
+  <div class="sync"><span>Data provided by CoinGecko · USD · Research only</span><span id="refresh-state">Refresh every 20s</span></div>
+  <section class="card">
+    <div class="title"><h2>Market snapshot</h2>
+    {% if unavailable %}<strong>Storage unavailable</strong>
+    {% elif run and not run.accepted %}<strong>Last refresh failed · {{ run.message }}</strong>
+    {% elif not seen %}<strong>Waiting for collection</strong>
+    {% elif now-seen>7200000 %}<strong>Stale snapshot</strong>
+    {% else %}<strong>{{ run.accepted }} assets · {{ run.skipped }} skipped</strong>{% endif %}</div>
+    <p>Collected · {{ when(seen) }}. Hourly collection is optional. Provider update times appear below.</p>
+    {% if not seen %}<code class="command">.venv/Scripts/python.exe -B -m signalbridge_v2.fundamentals --public</code>{% endif %}
+    <p>Symbols can overlap. Verify the CoinGecko ID before comparing exchanges. Supply changes can reflect reporting revisions.</p>
+  </section>
+  <section class="card">
+    <h2>Upcoming unlocks</h2>
+    {% for u in unlocks %}
+      <p>{{ u.id }} · {{ when(u.due) }} · {{ fmt(u.amount) }} units · Owner supplied</p>
+      <code class="command">{{ u.url }}</code>
+    {% else %}<p>No upcoming dates entered. Unlock schedules require a sourced local entry. Missing dates do not imply zero dilution.</p>{% endfor %}
+  </section>
+  <section class="card">
+    <form class="filters" action="/fundamentals">
+      <label class="grow">Search asset, ID or category<input name="q" value="{{ q }}" maxlength="100" placeholder="Bitcoin, SOL, Lending"></label>
+      <label>Rank by<select name="order">
+        {% for k,label in [('cap','Largest cap'),('small','Smallest cap in sample'),('volume','24h volume / cap'),('fdv','FDV / cap')] %}
+        <option value="{{ k }}" {% if order==k %}selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select></label><button>Apply</button><a href="/fundamentals">Reset</a>
+    </form>
+    <p>{{ total }} matches · Page {{ page }} · Supply change needs about seven days of local history. A dash means unknown.</p>
+    <div class="scroll"><table class="prices"><thead><tr><th>Asset</th><th>Market cap ($)</th><th>FDV ($)</th><th>FDV / cap</th><th>24h volume / cap</th><th>Circulating / total / max</th><th>7d supply</th><th>Review</th></tr></thead>
+    <tbody>{% for a in assets %}
+      <tr><td><strong>{{ a.symbol }} · {{ a.name }}</strong><small>{{ a.id }} · {{ a.category }}</small><small>{{ when(a.updated) }}</small></td>
+      <td>{{ fmt(a.cap,1,2) }}</td><td>{{ fmt(a.fdv,1,2) }}</td><td>{{ fmt(a.multiple,1,2) }}{{ '×' if a.multiple is not none }}</td>
+      <td>{{ pct(a.turnover) }}<small>${{ fmt(a.volume,1,2) }}</small></td>
+      <td>{{ fmt(a.circ,1,2) }}<small>{{ fmt(a.supply,1,2) }}</small><small>{{ fmt(a.maximum,1,2) }}</small></td>
+      <td>{{ pct(a.growth) }}</td><td>{{ a.flags|join(' · ') or '—' }}</td></tr>
+    {% endfor %}</tbody></table></div>
+    <div class="tools">{% for n,label in [(page-1,'Previous'),(page+1,'Next')] if (n>=1 and (n<page or more)) %}
+    <a href="/fundamentals?q={{ q|urlencode }}&amp;order={{ order }}&amp;page={{ n }}">{{ label }}</a>{% endfor %}</div>
+  </section>
+</div>
