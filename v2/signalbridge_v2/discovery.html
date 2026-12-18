@@ -17,6 +17,54 @@
     <p>Listed {{ when(x.listed) }} · First seen here {{ when(x.seen) }}</p>
     <p>Quote {{ when(x.source) }} · Received {{ when(x.received) }} · Live quotes are provisional.</p>
     {% if now-detail.as_of>75000 %}<p class="loss">Historical evidence. Check current data before further research.</p>{% endif %}
+    {% if detail.get('assessment') %}
+    {% set a = detail.assessment %}
+    <section aria-label="Setup assessment">
+      <div class="eyebrow">Setup assessment · At scan time</div>
+      <h3>{{ a.state }}</h3>
+      <p>Hourly direction · {{ detail.direction|capitalize }} · {{ a.ready }}/2 timeframes ready</p>
+      <p>{{ a.supporting|length }} of {{ a.total }} checks agree · {{ a.opposing|length }} oppose · {{ a.total - (a.supporting|length) - (a.opposing|length) }} inconclusive</p>
+      {% for title,lines in [('Supporting evidence',a.supporting),('Opposing evidence',a.opposing),('Inconclusive',a.unclear),('Cautions',a.cautions)] %}
+        {% if lines %}
+        <strong>{{ title }}</strong>
+        <ul>{% for line in lines %}<li>{{ line }}</li>{% endfor %}</ul>
+        {% endif %}
+      {% endfor %}
+      <p>Alignment requires both EMA trends and at least one confirmed swing pattern to agree. These checks share price inputs and do not estimate win probability.</p>
+    </section>
+    {% endif %}
+    {% if detail.get('technical') %}
+    <section aria-label="Technical analysis">
+      <h3>Technical analysis · {{ detail.technical.summary }}</h3>
+      <p>49 closed candles per interval. This evidence does not change the discovery score.</p>
+      {% for label,f in detail.technical.frames.items() %}
+      <details open>
+        <summary><strong>{{ label }} · {{ f.get('trend',f.state) }}</strong> · Window ends {{ when(f.end) }}</summary>
+        {% if f.state == 'Ready' %}
+        <p>EMA 9 / 21 · {{ f.ema9 }} / {{ f.ema21 }} USDT · RSI 14 · {{ f.rsi or '—' }}</p>
+        <p>ATR 14 · {{ f.atr }} USDT ({{ f.atr_pct }}%) · Distance from EMA 21 in ATR units · {{ f.distance or '—' }}</p>
+        <p>20-bar efficiency · {{ f.efficiency or '—' }} (closer to 1 means a straighter move) · Band width · {{ f.bandwidth }}%</p>
+        {% if f.get('regime') %}
+        {% set rg = f.regime %}
+        <p><strong>{{ rg.label }}</strong> · {{ rg.structure }}</p>
+        <p>Volatility · {{ rg.volatility }}{% if rg.ratio %} ({{ rg.ratio }}× prior average true range){% endif %}</p>
+        {% if rg.conflict %}<p class="loss">Confirmed swings disagree with the moving averages.</p>{% endif %}
+        <details><summary>Confirmed swing levels</summary>
+          {% for name,levels in [('High',rg.highs),('Low',rg.lows)] %}
+          {% for point in levels %}
+          <p>{{ name }} · {{ point.price }} USDT · Bar opens {{ when(point.start) }} · Confirmation bar closes {{ when(point.confirmed_close) }}</p>
+          {% else %}<p>No confirmed {{ name|lower }} in this window.</p>{% endfor %}
+          {% endfor %}
+          <p>Each swing needs two closed bars on either side. Volatility compares the last 10 bars with the preceding 20.</p>
+        </details>
+        {% endif %}
+        {% if f.extended %}<p class="loss">Extended at least two ATRs from the slower average. Reversal is uncertain.</p>{% endif %}
+        {% else %}<p>{{ f.state }}. Requires 49 consecutive valid closed candles available at scan time.</p>{% endif %}
+      </details>
+      {% endfor %}
+      <p>Up means close above EMA 9 above EMA 21. Down reverses that order. A dash means undefined.</p>
+    </section>
+    {% endif %}
     {% if detail.metrics is defined %}
       <div class="feed-grid">
       {% for k,v in [('Discovery',fmt(detail.score,1,2) ~ '/100'),('Risk',detail.risk ~ '/100'),('Completeness',detail.completeness ~ '%'),('Priority',detail.priority)] %}

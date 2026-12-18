@@ -13,7 +13,7 @@ import threading
 import time
 
 from . import discovery as ds
-from . import offline
+from . import offline, technical
 from . import research as repo
 from .discovery import DAY, HOUR, MINUTE, STEP
 from .market_store import MarketStore, clock, dump
@@ -178,6 +178,18 @@ def history(db,x,now):
     x.update(metrics=m,refs=refs)
 
 
+def technical_report(db, ident, now):
+    steps = {"5m": STEP, "1h": HOUR}
+    data = {}
+    for label, step in steps.items():
+        edge = now//step*step
+        data[label] = {row["t"]: row for row in db.execute(
+            """SELECT t,o,h,l,c,complete,available FROM candles
+               WHERE id=? AND frame=? AND t>=? AND t<? AND complete AND available<=?""",
+            (ident,label,edge-technical.WINDOW*step,edge,now))}
+    return technical.analyze(data,now,steps)
+
+
 def peers(items):
     index = {}
     for x in items:
@@ -229,6 +241,7 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
         db.execute("BEGIN")
         for x in needed.values():
             history(db,x,now)
+        context = {i:technical_report(db,i,now) for i in picked}
 
     with research.db() as db:
         db.execute("UPDATE events SET status='Expired' WHERE expires<=? AND status!='Expired'",(now,))
@@ -258,6 +271,7 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
             report = ds.evaluate(x,now,p,other,spot,btc)
             report.update(early=x["emerging"],instrument=reference(x),peer=reference(other),spot=reference(spot),
                           btc=reference(btc),policy=asdict(p))
+            report["technical"] = context[x["id"]]
             status = repo.record(db,x,report,now,p)
             counts["warming"] += status=="Warming up"
             counts["high"] += report["risk"]>=65

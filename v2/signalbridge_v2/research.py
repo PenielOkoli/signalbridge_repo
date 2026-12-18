@@ -8,6 +8,7 @@ from decimal import Decimal as D
 
 from .discovery import DAY, HOUR, MINUTE, STEP, VERSION, change
 from .market_store import dump
+from .assessment import assess
 
 ROOT = Path(__file__).resolve().parents[1] / ".research"
 APP = 0x53425233
@@ -147,6 +148,8 @@ def record(db,x,report,now,policy):
                 (now-prior["changed"]>=policy.cooldown*MINUTE and
                  (abs(prior["score"]-score)>=500 or abs(prior["risk"]-report["risk"])>=20)))
     report.update(status=status,event=uid,version=VERSION,config=policy.version,as_of=now)
+    if "technical" in report:
+        report["assessment"] = assess(report, ACTIVE)
     expires = now+policy.expiry*MINUTE
     if new:
         db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
