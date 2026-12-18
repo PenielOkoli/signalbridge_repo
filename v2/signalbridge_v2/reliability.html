@@ -1,0 +1,17 @@
+<p><strong>{{ summary.phase }}</strong> · {{ summary.ready_5m }}/{{ summary.shortlisted }} complete windows</p>
+<details data-feed="diagnostics">
+  <summary>Feed diagnostics · {% if summary.inactive is defined %}{{ summary.inactive }} inactive · {{ summary.active_invalid }} active feed issues{% else %}{{ summary.invalid }} unavailable{% endif %} · {{ summary.latest_missing }} awaiting latest close</summary>
+  <h3>Unavailable instruments</h3>
+  <p>One primary reason per instrument at scan time. Up to 60 symbols per group.</p>
+  {% for g in summary.unavailable_groups %}
+    <details data-feed="{{ g.venue }}-{{ g.kind }}-{{ g.reason }}"><summary>{{ g.venue }} · {{ g.kind }} · {{ g.count }} · {{ g.reason }}</summary>
+      <p>{{ g.examples|join(', ') }}</p>
+    </details>
+  {% else %}<p>No unavailable instruments in this scan.</p>{% endfor %}
+  <h3>Five-minute collector jobs</h3>
+  <p>Latest attempt per job in the last five minutes, including cache checks. A successful job can still return partial history.</p>
+  {% for j in summary.jobs_5m %}
+    <p>{{ j.venue }} · {{ j.kind }} · {{ j.total }} jobs · {{ j.errors }} errors · Mean {{ j.mean_ms|int }} ms · Slowest {{ j.worst_ms }} ms</p>
+  {% else %}<p>No recent five-minute jobs recorded.</p>{% endfor %}
+  <p>Reassessments recovered · {{ summary.recovered }}{% if summary.max_recovery_ms is not none %} · Longest wait {{ summary.max_recovery_ms//1000 }}s{% endif %}</p>
+</details>

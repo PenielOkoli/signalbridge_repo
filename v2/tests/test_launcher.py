@@ -30,7 +30,7 @@ class Launcher(unittest.TestCase):
         shutil.copytree(V2/"signalbridge_v2",package,ignore=shutil.ignore_patterns("__pycache__"))
         # Use the real dashboard and its offline guard. Replace public worker entry
         # points only, leaving the dashboard's local modules intact.
-        for module in ("collector","news","scanner","fundamentals"):
+        for module in ("collector","news","scanner","fundamentals","social"):
             (package/(module+".py")).write_text("""
 import signal,threading,sys
 from pathlib import Path
@@ -60,13 +60,13 @@ if __name__=="__main__":
     def test_start_and_stop(self):
         p=self.start()
         end=time.monotonic()+15
-        while len(list(self.root.glob("*.started")))<4 and time.monotonic()<end:
+        while len(list(self.root.glob("*.started")))<5 and time.monotonic()<end:
             if p.poll() is not None:
                 self.fail(p.stdout.read().decode())
             time.sleep(.1)
-        self.assertEqual(len(list(self.root.glob("*.started"))),4)
+        self.assertEqual(len(list(self.root.glob("*.started"))),5)
         self.assertEqual((self.root/"scanner.started").read_text(),"--interval 60 --limit 60")
-        for name in ("news","collector","fundamentals"):
+        for name in ("news","collector","fundamentals","social"):
             self.assertEqual((self.root/(name+".started")).read_text(),"--public")
         client=http.client.HTTPConnection("127.0.0.1",self.port,timeout=3)
         client.request("GET","/health")
@@ -77,7 +77,7 @@ if __name__=="__main__":
         p.stdin.write(b"\n")
         p.stdin.flush()
         self.assertEqual(p.wait(timeout=25),0)
-        self.assertEqual(len(list(self.root.glob("*.stopped"))),4)
+        self.assertEqual(len(list(self.root.glob("*.stopped"))),5)
         self.assertNotIn(b"Forcing exit",p.stdout.read())
 
     def test_worker_failure_rolls_back(self):
@@ -85,4 +85,4 @@ if __name__=="__main__":
         p=self.start()
         self.assertEqual(p.wait(timeout=35),1)
         self.assertIn(b"News stopped unexpectedly",p.stdout.read())
-        self.assertEqual(len(list(self.root.glob("*.stopped"))),3)
+        self.assertEqual(len(list(self.root.glob("*.stopped"))),4)

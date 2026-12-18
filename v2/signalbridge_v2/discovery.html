@@ -22,6 +22,9 @@
       · {{ detail.pending.direction }} · Interest {{ detail.pending.score }}/100. Historical only.
       Pending window ends {{ when(detail.pending.until) }}.</p>
     {% endif %}
+    {% if detail.get("technical",{}).get("frames",{}).get("5m",{}).get("state") and detail.technical.frames["5m"].state!="Ready" %}
+    <p class="loss">Incomplete five-minute evidence. Missing inputs can reduce interest points. Recheck after the window fills.</p>
+    {% endif %}
     {% if previous and detail.get('score') is not none %}
       <p>Previous saved assessment · {{ when(previous.as_of) }} · {{ previous.status }}
       · Interest {{ fmt(previous.score,1,2) }} → {{ fmt(detail.score,1,2) }}
@@ -34,6 +37,17 @@
     {% endfor %}
     {% if x.symbol.endswith('USDT') %}
     <a href="/fundamentals?q={{ x.symbol[:-4].rstrip('_')|urlencode }}">Search fundamentals by ticker · verify asset identity</a>
+    {% endif %}
+    {% if detail.get("evidence") %}
+    <details data-feed="evidence"><summary>Evidence at scan time · {{ 'Core incomplete' if detail.evidence.core else 'Core complete' }}</summary>
+      <p>Missing core · {{ detail.evidence.core|join(', ') or 'None' }}</p>
+      <p>Additional gaps · {{ detail.evidence.additional|join(', ') or 'None' }}</p>
+      <p>Core requires both candle windows, volume, turnover, structure, spread and returns. This is a data check only.</p>
+    </details>
+    {% endif %}
+    {% if detail.get("hype") %}{% include "hype.html" %}{% endif %}
+    {% if pulse is defined and pulse %}
+    <p>Social sample at scan time · {{ pulse.count }} mentions in the preceding hour · {{ pulse.tone }} tone{% if pulse.concentrated %} · Concentrated activity{% endif %}{% if pulse.opposed %} · Tone and hourly price movement differ{% endif %}. Research only. Score unchanged.</p>
     {% endif %}
     {% if headlines is defined %}
     <details><summary>Headline matches at scan time · {{ headlines|length }}</summary>
@@ -157,13 +171,26 @@
 {% else %}
   <section class="card">
     <div class="title"><h2>Scanner status</h2><span class="pill {{ 'stale' if late else 'fresh' }}">{{ 'Update overdue' if late else 'Recent scan' }}</span></div>
+    {% if summary.streams is defined %}
+    <details data-feed="streams"><summary>Market connections · {{ summary.tickers }}/4 fresh ticker feeds · Core complete {{ summary.critical }}/{{ summary.shortlisted }}</summary>
+      <p>At scan time · Bybit public candle streams with REST gap recovery · MEXC REST</p>
+      {% for kind,stream in summary.streams.items() %}
+      <p>Bybit {{ kind }} · {{ stream.status }} · Last confirmed stream candle {{ when(stream.closed) }}
+        {% if stream.rejected %} · Last invalid or conflicting candle {{ when(stream.rejected) }}{% endif %}</p>
+      {% endfor %}
+      <p>Hourly windows ready · {{ summary.hourly }}/{{ summary.shortlisted }}</p>
+      <p>Core gaps by input · {% for key,n in summary.gaps.items() %}{{ key }} ({{ n }}){{ ', ' if not loop.last }}{% else %}None recorded{% endfor %}</p>
+    </details>
+    {% endif %}
+    {% if summary.phase is defined %}{% include "reliability.html" %}{% endif %}
     <p>Last scan {{ when(summary.completed) }} · {{ summary.duration_ms }} ms · v{{ summary.version }} · {{ summary.config }}</p>
     <p>Active discoveries uses the current filters and excludes expired assessments and quotes older than 75 seconds. Last scan across all markets · {{ summary.scan_active }} active. Other counts describe that scan.</p>
     <div class="feed-grid">
-    {% for key,label in [('scanned','Instruments scanned'),('eligible','Eligible'),('shortlisted','Shortlisted'),('warming','Warming up'),('active','Active discoveries'),('high','High risk'),('invalid','Unavailable / invalid'),('completeness','Mean completeness')] %}
+    {% for key,label in [('scanned','Instruments scanned'),('eligible','Eligible'),('shortlisted','Shortlisted'),('warming','Warming up'),('active','Active discoveries'),('high','High risk'),('active_invalid','Active feed issues') if 'inactive' in summary else ('invalid','Unavailable / invalid'),('completeness','Mean completeness')] %}
       <div><small>{{ label }}</small><h2>{{ summary[key] if summary[key] is not none else '—' }}{{ '%' if key=='completeness' and summary[key] is not none }}</h2></div>
     {% endfor %}
     </div>
+    {% if summary.members is defined %}{% include "readiness.html" %}{% endif %}
     {% if hidden %}
     <details><summary>Why active observations are hidden</summary>
       {% for item in hidden %}
@@ -182,7 +209,7 @@
       {% if 'pending' in run %} · {{ run.pending }} pending · {{ run.latest_missing }} missing latest close
       · {{ run.recovered }} restored 5m windows{% if run.recovered %} · longest observed wait {{ run.max_recovery_ms//1000 }}s{% endif %}{% endif %}</p>{% endfor %}
     </details>
-    <p>Fresh coverage · {% for name,c in summary.coverage.items() %}{{ name }} {{ c[0] }}/{{ c[1] }}{{ ' · ' if not loop.last }}{% else %}No local quotes yet{% endfor %}</p>
+    <p>Fresh coverage · {% if summary.inactive is defined %}Active catalog only · {% endif %} {% for name,c in summary.coverage.items() %}{{ name }} {{ c[0] }}/{{ c[1] }}{{ ' · ' if not loop.last }}{% else %}No local quotes yet{% endfor %}</p>
   </section>
   <nav class="subnav" aria-label="Discovery views">
     {% for key,label in tabs.items() %}<a href="/discovery?tab={{ key }}" {% if key==tab %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
@@ -197,14 +224,16 @@
       <button>Apply</button>
     </form>
     <p>{{ 'Immutable observations and outcome tracking.' if history else 'Select a symbol for evidence. Only Active lists qualifying observations. Stale quotes are hidden.' }}</p>
+    {% if tab=="hype" %}<p>Current assessments with warning points. Select a symbol for evidence. Missing checks can lower the total. These flags do not establish manipulation.</p>{% endif %}
     {% if tab=='emerging' %}<p>This includes early local observations, recent listings and smaller trading markets. Market capitalization is unknown.</p>{% endif %}
     {% if rows %}
       <div class="scroll" tabindex="0"><table class="prices">
-        <thead><tr><th>Market</th><th>State</th><th>Direction</th><th>Interest /100</th><th>Risk /100</th><th>Coverage</th><th>Observed</th></tr></thead>
+        <thead><tr><th>Market</th><th>State</th><th>Direction</th><th>Interest /100</th><th>Risk /100</th>{% if tab=="hype" %}<th>Hype /100</th>{% endif %}<th>Coverage</th><th>Observed</th></tr></thead>
         <tbody>{% for r in rows %}
           <tr><td><a href="{{ link(uid=r.uid) }}"><b>{{ r.symbol }}</b></a><small>{{ r.venue }} · {{ r.kind }}</small></td>
           <td>{{ r.state }}</td><td>{{ r.direction or '—' }}</td><td>{{ fmt(r.interest|string,1,2) if r.interest is not none else '—' }}</td>
           <td class="{{ 'loss' if r.risk and r.risk>=65 }}">{{ r.risk if r.risk is not none else '—' }}</td>
+          {% if tab=="hype" %}<td class="loss">{{ r.hype }}</td>{% endif %}
           <td>{{ r.coverage ~ '%' if r.coverage is not none else '—' }}</td><td>{{ when(r.moment) }}</td></tr>
         {% endfor %}</tbody></table></div>
       <div class="item">{% if page>1 %}<a href="{{ link(page=page-1) }}">← Previous</a>{% endif %}<span>Page {{ page }}</span>

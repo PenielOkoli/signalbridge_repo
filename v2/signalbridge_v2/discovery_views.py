@@ -10,7 +10,7 @@ from .research import Research, ACTIVE, STEP
 
 TABS = {"all":"Shortlist","active":"Active","pending":"Pending close","emerging":"Emerging","bullish":"Bullish",
         "bearish":"Bearish","volume":"Unusual volume","position":"Positioning",
-        "breaks":"Range breaks","risk":"Risk warnings","rejected":"Rejected","history":"History"}
+        "breaks":"Range breaks","hype":"Hype watch","risk":"Risk warnings","rejected":"Rejected","history":"History"}
 SORTS = {"score":"Interest","risk":"Risk","coverage":"Completeness","time":"Most recent"}
 METRICS = {
     "return_5m":"5m change (%)","return_15m":"15m change (%)","return_1h":"1h change (%)",
@@ -50,12 +50,12 @@ ACTIVE_SQL = "status IN (?,?,?)"
 def context(params,now):
     tab = params.get("tab","all")
     history = tab=="history"
-    sort = params.get("sort","time" if history else "score")
+    sort = params.get("sort","hype" if tab=="hype" else "time" if history else "score")
     q = params.get("q","").strip().upper()
     venue,kind = params.get("venue",""),params.get("kind","")
     page = params.get("page","1")
     uid = params.get("uid","")
-    if (tab not in TABS or sort not in SORTS or venue not in ("Bybit","MEXC","")
+    if (tab not in TABS or sort not in ({"hype",*SORTS} if tab=="hype" else SORTS) or venue not in ("Bybit","MEXC","")
             or kind not in ("perp","spot","") or not re.fullmatch("[A-Z0-9_]{0,40}",q)
             or not re.fullmatch("[1-9][0-9]{0,5}",page)
             or (uid and not re.fullmatch("[0-9a-f]{32}",uid))):
@@ -65,7 +65,7 @@ def context(params,now):
         values.update(extra)
         return "/discovery?"+urlencode(values)
 
-    ctx = dict(summary=None,tabs=TABS,tab=tab,sort=sort,sorts=SORTS,kind=kind,venue=venue,
+    ctx = dict(summary=None,tabs=TABS,tab=tab,sort=sort,sorts=dict(SORTS,hype="Hype flags") if tab=="hype" else SORTS,kind=kind,venue=venue,
                q=q,now=now,history=history,link=link,page=int(page),labels=METRICS,detail=None)
     with Research.reader() as db:
         if db is None:
@@ -75,6 +75,8 @@ def context(params,now):
         if not last:
             return ctx
         summary = json.loads(last[0])
+        from .readiness import rolling
+        ctx["rolling"] = rolling(db,now)
         live_args = [now,now-75000]
         filters = ""
         values = []
@@ -121,12 +123,13 @@ def context(params,now):
                    FROM snapshots JOIN instruments USING(id) WHERE 1"""
         else:
             sql = """SELECT uid,latest AS moment,status AS state,symbol,kind,venue,direction,
-                   score/100.0 AS interest,risk,json_extract(report,'$.completeness') AS coverage
+                   score/100.0 AS interest,risk,json_extract(report,'$.hype.score') AS hype,json_extract(report,'$.completeness') AS coverage
                    """ + CURRENT
         sql += filters
         args = values if history else [*live_args,*values]
         criteria = {
             "active":ACTIVE_SQL,
+            "hype":"json_extract(report,'$.hype.score')>0",
             "pending":"status='Pending close'",
             "emerging":"""(json_extract(report,'$.metrics.recent') OR json_extract(report,'$.metrics.first_seen')
                         OR json_extract(report,'$.metrics.new_venue') OR json_extract(report,'$.early'))""",
@@ -138,7 +141,7 @@ def context(params,now):
             sql += " AND "+criteria[tab]
         if tab=="active":
             args.extend(ACTIVE)
-        order = {"time":"moment","score":"interest","risk":"risk","coverage":"coverage"}[sort]
+        order = {"hype":"hype","time":"moment","score":"interest","risk":"risk","coverage":"coverage"}[sort]
         rows = db.execute(sql+" ORDER BY "+order+" DESC,uid LIMIT 31 OFFSET ?",
                           [*args,(int(page)-1)*30]).fetchall()
         return dict(ctx,rows=rows[:30],more=len(rows)>30)

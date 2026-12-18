@@ -132,6 +132,15 @@ class Worker:
             if not rows:
                 raise FeedIssue("No valid candles in requested window")
             self.store.bars(ident,job,rows)
+            if self.venue=="Bybit" and job in ("5m","1h"):
+                # REST backfills can overlap a final already written by the stream.
+                # Compare complete values without changing a frozen observation.
+                from .stream import check_saved
+                try:
+                    check_saved(self.store,ident,job,rows,clock())
+                except ValueError:
+                    self.store.record(self.venue,kind,"stream_reject",clock(),0,"REST disagreement")
+                    print("Conflicting closed bar",ident,job,"excluded from discovery",flush=True)
             if research:
                 have.update(r[0] for r in rows if r[-1])
                 missing = [t for t in required if t not in have]
@@ -160,13 +169,16 @@ class Worker:
         # Explicit user demand shares job keys but always takes precedence.
         research = set()
         priority = set()
+        background = set()
         for ident,meta,depth in self.store.scanner_jobs(self.venue,clock()):
+            if depth==4:
+                background.add(ident)
             if depth in (2,3):
                 priority.add(ident)
             tasks = ["5m","1h"]
             if depth in (1,2):
                 tasks.append("book")
-            if self.venue=="MEXC" and meta["kind"]=="perp":
+            if depth!=4 and self.venue=="MEXC" and meta["kind"]=="perp":
                 tasks.append("funding")
             for task in tasks:
                 if (ident,task) not in wanted:
@@ -185,10 +197,12 @@ class Worker:
             due = self.due.get(key,0)
             # Owner jobs first. Age overdue work out of the priority tiers.
             tier = (0 if ident in priority and job=="5m" else
-                    1 if ident in priority and job=="1h" else
-                    2 if job=="5m" else 3 if job=="1h" else 4)
+                    1 if job=="5m" else
+                    2 if ident in priority and job=="1h" else 3 if job=="1h" else 4)
             if due and due < time.monotonic()-90:
                 tier = -1
+            if auto and ident in background:
+                tier = 5 if job=="5m" else 6
             jobs.append((auto,tier if auto else 0,due,ident,job))
         for auto,_,_,ident,job in sorted(jobs):
             meta = wanted[ident,job]
@@ -200,7 +214,8 @@ class Worker:
                 gap = {"book":300,"funding":300,"5m":120,"1h":600}[job]
                 if job in ("5m","1h"):
                     seconds = public_http.FRAMES[job][0]//1000
-                    gap = seconds - int(time.time())%seconds + 2
+                    window = clock()//(seconds*1000)
+                    gap = seconds+2
             key = meta["kind"],f"{ident}:{job}"
             ready = None
             def collect():
@@ -211,25 +226,31 @@ class Worker:
             if auto and ran:
                 self.automatic.add(key)
                 if job in ("5m","1h"):
-                    # Anchor to wall time, excluding time spent fetching pages.
-                    remaining = seconds - time.time()%seconds + 2
+                    # Anchor to the window we requested, even if the response
+                    # arrived after the next close. Never skip that new window.
+                    remaining = max(0, (window+1)*seconds + 2 - clock()/1000)
                     if ready is not True:
                         count = self.partial.get(key,0)+1
                         self.partial[key] = count
-                        remaining = min(remaining,15 if count==1 else 60 if count==2 else 120)
+                        delay = 5 if job=="5m" and count==1 and str(ready).startswith("latest close") else (
+                            15 if count==1 else 60 if count==2 else 120)
+                        remaining = min(remaining,delay)
                         if count in (1,3):
                             print(self.venue,meta["kind"],symbol,job,ready,"attempt",count,flush=True)
                     elif self.partial.pop(key,None):
                         print(self.venue,meta["kind"],symbol,job,"history recovered",flush=True)
                     self.due[key] = time.monotonic()+min(gap,remaining)
             if ran is not None and not once:
-                break
+                # Rebuild priorities and check bulk deadlines before the next job.
+                # request() still enforces the per-venue network spacing.
+                return auto and job=="5m" and ran
+        return False
 
     def run(self, once):
         try:
             while not self.stop.is_set():
-                self.cycle(once)
-                if once or self.stop.wait(1):
+                burst = self.cycle(once)
+                if once or (not burst and self.stop.wait(1)):
                     break
         except Stopped:
             pass
@@ -277,18 +298,23 @@ def run(store, args):
                for v in public_http.HOSTS]
     threads = [threading.Thread(target=w.smoke if args.smoke else w.run,
                                 args=() if args.smoke else (args.once,)) for w in workers]
+    if not args.once and not args.smoke:
+        from . import stream
+        threads.extend(stream.threads(store,stop))
     try:
         if not args.smoke:
             store.prune(clock(),args.hours,args.candles)
         for thread in threads:
             thread.start()
         deadline = time.monotonic()+300
-        while any(t.is_alive() for t in threads):
+        while (any(t.is_alive() for t in threads) if args.once or args.smoke else all(t.is_alive() for t in threads)):
             for thread in threads:
                 thread.join(0.5)
             if time.monotonic()>=deadline:
                 store.prune(clock(),args.hours,args.candles)
                 deadline = time.monotonic()+300
+        if not stop.is_set() and not args.once and not args.smoke:
+            raise RuntimeError("Collector thread exited unexpectedly")
     finally:
         stop.set()
         for thread in threads:

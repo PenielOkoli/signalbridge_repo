@@ -1,4 +1,4 @@
-"""One console for the five V2 services. Never import V1 or read its settings."""
+"""One console for the six V2 services. Never import V1 or read its settings."""
 import http.client
 import json
 import os
@@ -21,6 +21,7 @@ SERVICES = {
     "Scanner": ("signalbridge_v2.scanner", "--interval", "60", "--limit", "60"),
     "News": ("signalbridge_v2.news", "--public"),
     "Fundamentals": ("signalbridge_v2.fundamentals", "--public"),
+    "Social": ("signalbridge_v2.social", "--public"),
 }
 
 
@@ -117,7 +118,7 @@ def preflight():
     if os.name=="nt":
         import msvcrt
         for path in (".market/collector.lock",".research/scanner.lock",".news/collector.lock",
-                     ".fundamentals/collector.lock"):
+                     ".fundamentals/collector.lock",".social/collector.lock"):
             lock = ROOT/path
             if lock.exists():
                 try:
@@ -170,7 +171,7 @@ def main():
     try:
         preflight()
         print("SignalBridge AI V2  |  Local dashboard and public data only")
-        print("Press ENTER in this window to stop all five services.")
+        print("Press ENTER in this window to stop all six services.")
         def keyboard():
             os.read(0,1)
             stop.set()
@@ -197,7 +198,7 @@ def main():
         if stop.wait(1.5):
             return 0
         check_running(children)
-        print("Five processes running. Check feed freshness in the dashboard.",URL)
+        print("Six processes running. Check feed freshness in the dashboard.",URL)
         if os.name=="nt":
             try:
                 os.startfile(URL)

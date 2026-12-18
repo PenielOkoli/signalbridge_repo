@@ -306,9 +306,16 @@ class DiscoveryWeb(IsolatedInstallation):
             self.assertEqual(Browser(port).request("/discovery")[0],303)
             owner=self.setup_owner(port)
             for tab in ("all","rejected","active","history","emerging","bullish","bearish",
-                        "volume","position","breaks","risk"):
+                        "volume","position","breaks","risk","hype"):
                 code,html,_=owner.request("/discovery?poll=1&tab="+tab)
                 self.assertEqual(code,200,tab)
+                self.assertIn("Feed diagnostics",html)
+                self.assertIn("Rolling reliability",html)
+                self.assertIn("Market connections",html)
+                self.assertIn("Core complete",html)
+                self.assertIn("Active feed issues",html)
+                if tab=="hype":
+                    self.assertIn("Hype /100",html)
                 if tab in ("history","active"):
                     uid=re.findall(r'uid=([a-f0-9]{32})',html)
                     self.assertTrue(uid)
@@ -316,6 +323,8 @@ class DiscoveryWeb(IsolatedInstallation):
                         status,page,_=owner.request("/discovery?tab="+tab+"&uid="+item)
                         self.assertEqual(status,200)
                         self.assertIn("data-bars",page)
+                        if tab=="active":
+                            self.assertIn("All checks and thresholds",page)
                         self.assertIn("Score breakdown" if tab=="active" else "Subsequent observations",page)
             self.assertEqual(owner.request("/discovery?tab=unknown")[0],400)
             self.assertEqual(owner.request("/discovery?sort=invalid")[0],400)

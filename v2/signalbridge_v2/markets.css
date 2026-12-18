@@ -56,3 +56,5 @@ nav.wrap { gap: 10px 22px; flex-wrap: wrap; justify-content: flex-start; }
 .discover > a { display:inline-block; margin-bottom:14px; }
 .discover .prices a { text-decoration:underline; text-underline-offset:3px; }
 .discover .card { overflow-wrap:anywhere; }
+
+.readiness-scroll {overflow-x:auto; max-width:100%}

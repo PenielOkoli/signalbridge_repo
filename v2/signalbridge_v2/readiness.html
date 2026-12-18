@@ -1,0 +1,33 @@
+{% set change=summary.rotation %}
+<div class="sync">
+  <strong>Shortlist readiness</strong>
+  <span>{{ summary.inactive }} inactive listings excluded from fresh coverage</span>
+</div>
+<p>Background requests · {{ summary.preload }} candidates · {{ summary.held }} recent departures</p>
+{% if change %}
+  <details data-feed="turnover">
+    <summary>{{ change.added|length }} added · {{ change.removed|length }} removed · {{ change.kept }} retained</summary>
+    <p>Added · {{ change.added|join(', ') or 'None' }}</p>
+    <p>Removed · {{ change.removed|join(', ') or 'None' }}</p>
+  </details>
+  <p>Missing latest close · {{ change.missing_new }}/{{ change.added|length }} new entries · {{ change.missing_kept }}/{{ change.kept }} retained</p>
+{% else %}
+  <p>Building a baseline for shortlist changes.</p>
+{% endif %}
+{% if summary.ready_5m < summary.shortlisted %}
+  <p>Incomplete windows can lower interest scores. Review missing evidence before comparing candidates.</p>
+{% endif %}
+<details data-feed="reliability">
+  <summary>Rolling reliability · 15 minutes and 1 hour</summary>
+  {% if rolling %}
+  <div class="readiness-scroll"><table class="prices">
+    <thead><tr><th>Window</th><th>Scans</th><th>Fresh active quotes</th><th>5m ready</th><th>1h ready</th><th>Core complete</th><th>All feeds fresh</th><th>Arrived ≤60s</th><th>Mean evidence</th><th>New entries missing close</th></tr></thead>
+    <tbody>{% for r in rolling %}
+      <tr><td>{{ r.minutes }} min</td><td>{{ r.runs }}</td>
+      {% for v in [r.quotes,r.ready,r.hourly,r.core,r.all_feeds,r.fast,r.evidence] %}<td>{{ v ~ '%' if v is not none else '—' }}</td>{% endfor %}
+      <td>{{ (r.missing_new ~ '/' ~ r.additions) if r.additions else '—' }}</td></tr>
+    {% endfor %}</tbody>
+  </table></div>
+  <p>Hourly, core and all-feed rates use 5.7+ scans only. All feeds fresh measures scans with four recent ticker updates, excluding downtime without scans. Quote and window rates count instruments per scan. Arrival rate includes only observed closes, which can repeat across scans. Evidence averages scan means. New entries require a recent comparison scan.</p>
+  {% else %}<p>No recent scans.</p>{% endif %}
+</details>

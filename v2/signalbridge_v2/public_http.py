@@ -94,7 +94,7 @@ def guard(event, args):
 
 def connect(address, timeout, source_address):
     host, port = address
-    if host not in HOSTS.values() or port != 443 or source_address:
+    if host not in (*HOSTS.values(), "stream.bybit.com") or port != 443 or source_address:
         raise PermissionError
     try:
         _local.dns = address

@@ -1,0 +1,44 @@
+<div id="market">
+  <div class="sync"><span>Public discussion · Research only · Sampled every 10 minutes</span>
+    <span id="refresh-state" role="status">Refresh every 20s</span></div>
+  {% if unavailable %}<p class="loss">Social storage unavailable. Check the collector.</p>{% endif %}
+  <div class="feed-grid">
+    {% for name in feeds if not source or name==source %}
+      {% set h = health.get(name) %}
+      <section class="card">
+        <div class="title"><h3>{{ name }}</h3>
+          {% if not h %}<span class="pill">No checks</span>
+          {% elif h.stale or h.state!='OK' %}<span class="pill stale">{{ 'Stale · ' if h.stale else '' }}{{ h.state }}</span>
+          {% else %}<span class="pill fresh">Fresh</span>{% endif %}
+        </div>
+        <p>{{ '#crypto and #bitcoin on mastodon.social' if name=='Mastodon' else 'Bitcoin and Ethereum searches via Algolia' }}</p>
+        {% if h %}<small>{{ local_time(h.t//1000) }} · {{ h.added }} new · {{ h.skipped }} skipped</small>{% endif %}
+      </section>
+    {% endfor %}
+  </div>
+  <section class="card">
+    <form class="filters" method="get" action="/social">
+      <label class="grow">Source<select name="source"><option value="">All sources</option>
+        {% for name in feeds %}<option {% if source==name %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select></label><button>Apply</button>
+    </form>
+    <h2>Assets and themes · Last hour</h2>
+    {% if not comparable %}<p>Previous hour and rising activity require two hours of successful checks with gaps of at most 15 minutes. Select a healthy source to view it separately.</p>{% endif %}
+    {% if discussion %}
+    <div class="scroll"><table class="prices">
+      <thead><tr><th>Topic</th><th>Mentions</th><th>Prior hour</th><th>Accounts</th><th>Repeat texts</th><th>Tone</th><th>Positive / negative</th><th>Activity</th></tr></thead>
+      <tbody>{% for d in discussion %}
+        <tr><td><strong>{{ d.label }}</strong></td><td>{{ d.count }}</td><td>{{ d.prior if d.prior is not none else '—' }}</td>
+          <td>{{ d.authors }}</td><td>{{ d.repeated }}</td><td>{{ d.tone }}</td><td>{{ d.positive }} / {{ d.negative }}</td>
+          <td>{% if d.concentrated %}<span class="pill stale">Concentrated</span>{% elif d.rising %}<span class="pill fresh">Rising</span>{% else %}—{% endif %}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>
+    {% elif not health %}<p>No sample yet. Check that the Social worker is running.</p>
+    {% else %}<p>No matching topics in the available sample. Check source status above.</p>{% endif %}
+    <details><summary>How to read these counts</summary>
+      <p>These searches favor Bitcoin and Ethereum. A post can match several topics. Counts cover sampled posts only. Symbols may be ambiguous.</p>
+      <p>Tone uses English keywords across a whole post, with one vote per account and normalized text. Limited means fewer than five votes or fewer than three directional votes.</p>
+      <p>Rising requires at least five votes, twice the prior mentions and an increase of four or more. Concentrated flags repetition or a small pool of accounts. Neither establishes manipulation or predicts price.</p>
+    </details>
+  </section>
+</div>

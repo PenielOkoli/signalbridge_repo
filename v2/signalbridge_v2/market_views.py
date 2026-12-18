@@ -7,7 +7,7 @@ from urllib.parse import urlencode
 
 from .market_store import ROOT, MarketStore, FRAMES, clock, compare, quality
 
-VIEWS = {"fundamentals":"Token fundamentals","news":"News and events","discovery":"Opportunity discovery","markets":"Markets","watchlist":"Watchlist","comparison":"Exchange comparison",
+VIEWS = {"social":"Social pulse","fundamentals":"Token fundamentals","news":"News and events","discovery":"Opportunity discovery","markets":"Markets","watchlist":"Watchlist","comparison":"Exchange comparison",
          "quality":"Data quality","instrument":"Instrument"}
 SORTS = {"turnover":"Highest turnover","native_pct":"Top gainers","losers":"Top losers",
          "listed":"Recently listed","last":"Last price","funding":"Funding","oi":"Open interest",
@@ -145,6 +145,9 @@ def comparison(items):
 
 
 def context(view, params):
+    if view=="social":
+        from .social_store import context as social_context
+        return social_context(params,clock())
     if view=="fundamentals":
         from .fundamental_views import context as fundamentals_context
         return dict(fundamentals_context(params,clock()),fmt=fmt)
@@ -158,6 +161,9 @@ def context(view, params):
             from .news_store import related
             detail = page["detail"]
             page["headlines"] = related(detail["instrument"]["symbol"],detail["as_of"])
+            from .social_store import related as social_match
+            page["pulse"] = social_match(detail["instrument"]["symbol"], detail["as_of"],
+                                         (detail.get("metrics") or {}).get("return_1h"))
         return page
     store = MarketStore()
     now = clock()

@@ -13,7 +13,7 @@ import threading
 import time
 
 from . import discovery as ds
-from . import offline, technical
+from . import offline, technical, reliability, readiness, telemetry
 from . import research as repo
 from .discovery import DAY, HOUR, MINUTE, STEP
 from .market_store import MarketStore, clock, dump
@@ -59,6 +59,11 @@ def universe(market,now,p):
         db.execute("BEGIN")
         details = {(i,job):dict(json.loads(body),received=t) for i,job,body,t in
                    db.execute("SELECT * FROM details WHERE received BETWEEN ? AND ?",(now-10*MINUTE,now))}
+        conflicts = set()
+        for job,at in db.execute("SELECT job,attempt FROM health WHERE job LIKE 'conflict-%' AND attempt<=?",(now,)):
+            _,ident,frame = job.split("-")
+            if now-at < technical.WINDOW*(STEP if frame=="5m" else HOUR):
+                conflicts.add(int(ident))
         items = {}
         for r in db.execute("""SELECT id,meta,active,first_seen,payload,received,error
                 FROM instruments LEFT JOIN latest USING(id) WHERE updated<=?""",(now,)):
@@ -76,6 +81,8 @@ def universe(market,now,p):
                 x["depth_at"] = book["received"]
                 x["depth_source"] = book.get("source")
             items[x["id"]] = ds.screen(x,now,p)
+            if x["id"] in conflicts:
+                x["invalid"].insert(0,"Conflicting completed candle")
         return items
 
 
@@ -111,7 +118,7 @@ def capture(db,items,now):
     db.executemany("INSERT OR IGNORE INTO depth VALUES(?,?,?,?)",books)
 
 
-def shortlist(items,now,limit,retained=()):
+def shortlist(items,now,limit,retained=(),background=None):
     valid = [x for x in items if not x["invalid"]]
     def rank(x):
         old = x.get("prior",{})
@@ -156,6 +163,12 @@ def shortlist(items,now,limit,retained=()):
         for i,x in zip(replaceable,displaced[:limit//5]):
             del picked[i]
             picked[x["id"]] = x
+    if background is not None:
+        # Keep space for the next half-hour exploration group and rank leaders.
+        if pool:
+            next_start = (offset+slots)%len(pool)
+            background.extend((pool[next_start:]+pool[:next_start])[:6])
+        background.extend(queue)
     return picked
 
 
@@ -175,15 +188,28 @@ def excluded_group(x):
                 return group
 
 
+def wait_for_quotes(market,stop):
+    """Bound cold startup only. Never wait indefinitely on a failed venue."""
+    for _ in range(12):
+        now = clock()
+        with market.db() as db:
+            if db.execute("""SELECT 1 FROM latest JOIN instruments USING(id)
+                WHERE active AND error IS NULL AND received BETWEEN ? AND ?
+                AND source BETWEEN ? AND ? LIMIT 1""",(now-75000,now,now-75000,now)).fetchone():
+                return
+        if stop.wait(1):
+            return
+
+
 def wait_for_close(market,stop,interval):
     """Give previous demand a bounded head start. Never move the as-of time back."""
     now = clock()
     edge = now//STEP*STEP
-    budget = min(interval//2,20,(60000-(now-edge))/1000)
+    budget = min(interval*2//3,40,(60000-(now-edge))/1000)
     deadline = time.monotonic()+budget
     while budget>0 and not stop.is_set():
         with market.db() as db:
-            missing = db.execute("""SELECT 1 FROM scanner_demand d WHERE until>?
+            missing = db.execute("""SELECT 1 FROM scanner_demand d WHERE depth!=4 AND until>?
                 AND NOT EXISTS (SELECT 1 FROM candles c WHERE c.id=d.id AND frame='5m'
                 AND t=? AND complete AND available BETWEEN ? AND ?) LIMIT 1""",
                 (now,edge-STEP,edge,now)).fetchone()
@@ -193,7 +219,7 @@ def wait_for_close(market,stop,interval):
         budget = deadline-time.monotonic()
 
 
-def request_history(market,picked,now,priority=()):
+def request_history(market,picked,now,priority=(),background=None):
     # Demand modes 0/1 are ordinary without/with depth, 2/3 priority with/without depth.
     ordered = sorted(picked,key=lambda i:i not in priority)
     with market.db(True) as db:
@@ -201,6 +227,8 @@ def request_history(market,picked,now,priority=()):
         db.executemany("INSERT INTO scanner_demand VALUES(?,?,?)",
                        [(i,now+15*MINUTE,(2 if n<20 else 3) if i in priority else int(n<20))
                         for n,i in enumerate(ordered)])
+        db.executemany("INSERT INTO scanner_demand VALUES(?,?,4)",
+                       [(i,end) for i,end in (background or {}).items() if i not in picked and end>now])
 
 
 def history(db,x,now):
@@ -240,6 +268,8 @@ def technical_report(db, ident, now):
         edge = now//step*step
         missing = [t for t in range(edge-technical.WINDOW*step,edge,step)
                    if t not in data[label] or data[label][t]["available"] < t+step]
+        if label=="5m":
+            frame["arrival_ms"] = None if edge-step in missing else data[label][edge-step]["available"]-edge
         frame.update(present=technical.WINDOW-len(missing),required=technical.WINDOW,
                      missing_close=missing[0]+step if missing else None,
                      latest_missing=edge-step in missing)
@@ -292,7 +322,15 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
         retained.update(r[0] for r in db.execute(
             "SELECT id FROM events WHERE status='Pending close' AND expires>?",(now,)))
 
-    picked = shortlist(valid,now,p.limit,retained)
+        previous,seen = readiness.recent(db,now,interval)
+    candidates = []
+    picked = shortlist(valid,now,p.limit,retained,candidates)
+    # Expand only on a surge of new names. Shed extra work on degraded feeds.
+    added = len({readiness.name(x) for x in picked.values()}-previous) if previous is not None else 0
+    budget = 18 if added>=10 else 12
+    if sum(bool(x["invalid"]) for x in items.values() if x["active"])>len(items)*0.05:
+        budget = 4
+    held,ahead = readiness.reserve(candidates,picked,seen,now,budget)
     match = peers(valid)
     needed = dict(picked)
     for x in picked.values():
@@ -304,6 +342,10 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
         for x in needed.values():
             history(db,x,now)
         context = {i:technical_report(db,i,now) for i in picked}
+        jobs = reliability.jobs(db,now)
+        signals = telemetry.health(db,now)
+    from . import hype
+    social = hype.samples(now,research.root.parent/".social")
 
     with research.db() as db:
         db.execute("UPDATE events SET status='Expired' WHERE expires<=? AND status!='Expired'",(now,))
@@ -318,15 +360,21 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
                       shortlisted=len(picked),warming=0,active=0,high=0,invalid=sum(bool(x["invalid"]) for x in items.values()),
                       excluded={g:list(excluded.values()).count(g) for g in REVIEW},
                       pending=0,latest_missing=0,ready_5m=0,recovered=0)
+        inactive = sum(not x["active"] for x in items.values())
+        counts.update(inactive=inactive,active_invalid=counts["invalid"]-inactive,
+                      held=len(held),preload=len(ahead),**readiness.rotation(picked,context,previous))
         priority = set()
         delays = []
         coverage = {}
         for x in items.values():
+            if not x["active"]:
+                continue
             name = x["venue"]+" "+x["kind"]
             c = coverage.setdefault(name,[0,0])
             c[0] += int(not x["invalid"])
             c[1] += 1
         completed = []
+        measured = []
         for x in picked.values():
             other = match(x,other=True)
             if other and ds.gap(x,other) is not None:
@@ -338,6 +386,9 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
             report.update(early=x["emerging"],instrument=reference(x),peer=reference(other),spot=reference(spot),
                           btc=reference(btc),policy=asdict(p))
             report["technical"] = context[x["id"]]
+            report["evidence"] = telemetry.evidence(report)
+            measured.append(report)
+            report["hype"] = hype.assess(x["symbol"],report["metrics"],social)
             frame = context[x["id"]]["frames"]["5m"]
             counts["latest_missing"] += int(frame["latest_missing"])
             counts["ready_5m"] += int(frame["state"]=="Ready")
@@ -363,11 +414,18 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
                 status IN ('Newly detected','Strengthening','Weakening')""").fetchone()[0]
         counts.update(recovered=len(delays),max_recovery_ms=max(delays,default=None),
                       seconds_after_close=now%STEP//1000)
+        counts.update(**signals,**telemetry.summarize(measured))
+        arrivals = [r["frames"]["5m"]["arrival_ms"] for r in context.values()]
+        counts["close_lags"] = {readiness.name(picked[i]):r["frames"]["5m"]["arrival_ms"] for i,r in context.items()}
+        counts.update(within_minute=sum(v is not None and v<=60000 for v in arrivals),
+                      observed_closes=sum(v is not None for v in arrivals))
+        counts.update(phase=reliability.phase(counts),jobs_5m=jobs,
+                      unavailable_groups=reliability.exclusions(items.values(),now))
         counts.update(coverage=coverage,completed=now,interval=interval,version=ds.VERSION,config=p.version,
                       completeness=round(sum(completed)/len(completed)) if completed else None,
                       duration_ms=round((time.perf_counter()-start)*1000))
         db.execute("INSERT OR REPLACE INTO runs VALUES(?,?)",(now,dump(counts)))
-    request_history(market,picked,now,priority)
+    request_history(market,picked,now,priority,{**held,**ahead})
     return counts
 
 
@@ -398,14 +456,22 @@ def main():
         research = Research()
         with exclusive(research.root):
             market = MarketStore()
+            cold = True
             while not stop.is_set():
                 start = time.monotonic()
                 try:
                     if not once:
+                        if cold:
+                            wait_for_quotes(market,stop)
+                            cold = False
+                        if stop.is_set():
+                            break
                         wait_for_close(market,stop,interval)
                         if stop.is_set():
                             break
-                    print(dump(scan(market,research,policy,interval=interval)),flush=True)
+                    result = scan(market,research,policy,interval=interval)
+                    result.pop("close_lags",None)
+                    print(dump(result),flush=True)
                 except sqlite3.OperationalError as exc:
                     if once or exc.sqlite_errorcode not in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
                         raise

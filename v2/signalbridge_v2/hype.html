@@ -1,0 +1,14 @@
+{% set h=detail.hype %}
+<section aria-label="Hype watch">
+  <div class="eyebrow">Hype watch · At scan time · Rules v{{ h.version }}</div>
+  <div class="title"><h3>{{ h.level }}</h3><b>{{ h.score ~ '/100' if h.score is not none else '—' }} · {{ h.available }}/5 checks with evidence</b></div>
+  {% for c in h.checks if c.points %}
+  <p><strong class="loss">+{{ c.points }} · {{ c.label }}</strong> · {{ c.reason }}</p>
+  {% endfor %}
+  <details><summary>All checks and thresholds</summary>
+    {% for c in h.checks %}<p><b>{{ c.label }} · {{ c.points if c.points is not none else '—' }}</b> · {{ c.reason }}</p>{% endfor %}
+    <p>Volume ≥3× median adds 10, or 20 if unsustained. An hourly gain ≥5% with a final five-minute drop ≥2% adds 20. A spread widening ≥50% and smaller-side depth under 1,000 USDT add 10 each. An absolute venue gap ≥2% adds 20.</p>
+    <p>Social requires two hours of comparable checks and five mentions. Rising or concentrated activity adds 10. The same normalized text from three or more accounts, or unconcentrated tone opposing a move of at least 1%, adds 20 instead. Ticker matches can be ambiguous.</p>
+  </details>
+  <p>Missing checks earn no points. These rules cannot verify coordination, fake accounts or manipulation. Points measure warning signs only and leave discovery scores unchanged.</p>
+</section>

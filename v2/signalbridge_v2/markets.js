@@ -113,6 +113,8 @@
       }
       const top=scroll?.scrollTop, left=scroll?.scrollLeft;
       const focus=old.contains(active) ? [...old.querySelectorAll("button,a,canvas")].indexOf(active) : -1;
+      const expanded=new Set([...old.querySelectorAll("details[data-feed][open]")].map(el=>el.dataset.feed));
+      next.querySelectorAll("details[data-feed]").forEach(el=>{el.open=expanded.has(el.dataset.feed);});
       old.replaceWith(next);
       next.querySelector(".scroll")?.scrollTo(left,top);
       chart();
