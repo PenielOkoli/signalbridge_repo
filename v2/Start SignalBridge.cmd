@@ -1,6 +1,6 @@
 @echo off
 setlocal
-title SignalBridge AI V2 - Press Enter to stop all five services
+title SignalBridge AI V2 - Press Enter to stop all six services
 cd /d "%~dp0" || exit /b 1
 if not exist ".venv\Scripts\python.exe" (
   echo Missing v2 virtual environment. See V2_SETUP.md.
