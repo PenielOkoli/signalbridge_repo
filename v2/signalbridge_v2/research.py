@@ -1,6 +1,7 @@
 """Research-only SQLite repository. It never opens the identity database."""
 from contextlib import closing, contextmanager
 from pathlib import Path
+import json
 import sqlite3
 import stat
 import uuid
@@ -130,6 +131,21 @@ def record(db,x,report,now,policy):
     direction = report["direction"]
     same = (prior and prior["config"]==policy.version and prior["version"]==VERSION
             and prior["expires"]>now and prior["status"]!="Expired")
+    # Carry only a historical reference. Never copy its score into current evidence.
+    pending = None
+    if same and prior["status"] in (*ACTIVE,"Pending close"):
+        if prior["status"]=="Pending close":
+            pending = json.loads(prior["report"])["pending"]
+        elif now-prior["latest"]<=STEP:
+            pending = dict(since=now,as_of=prior["latest"],score=prior["score"]/100,
+                           direction=prior["direction"],until=min(prior["expires"],now+STEP))
+        frame = report.get("technical",{}).get("frames",{}).get("5m",{})
+        if pending and pending["until"]>now:
+            if status=="Warming up" and frame.get("latest_missing"):
+                report.update(pending=pending,priority="Await latest close")
+                status = "Pending close"
+            elif prior["status"]=="Pending close" and frame.get("state")=="Ready":
+                report["recovery_ms"] = now-pending["since"]
     if same and prior["status"] in ACTIVE and status in ACTIVE and prior["direction"]==direction:
         delta = score-prior["score"]
         status = "Strengthening" if delta>=500 else "Weakening" if delta<=-500 else prior["status"]
@@ -150,7 +166,7 @@ def record(db,x,report,now,policy):
     report.update(status=status,event=uid,version=VERSION,config=policy.version,as_of=now)
     if "technical" in report:
         report["assessment"] = assess(report, ACTIVE)
-    expires = now+policy.expiry*MINUTE
+    expires = pending["until"] if status=="Pending close" else now+policy.expiry*MINUTE
     if new:
         db.execute("INSERT INTO events VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
                    (uid,ident,now,now,expires,status,direction,score,report["risk"],
@@ -162,7 +178,7 @@ def record(db,x,report,now,policy):
                     now if material else prior["changed"],uid))
     if material:
         cohort = "discovery" if status in ACTIVE else "rejected" if status=="Rejected" else "screen"
-        snapshot(db,x,now,cohort,report,uid)
+        snapshot(db,x,now,"pending" if status=="Pending close" else cohort,report,uid)
     return status
 
 

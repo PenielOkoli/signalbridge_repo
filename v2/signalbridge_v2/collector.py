@@ -119,11 +119,13 @@ class Worker:
             start = edge - (limit-1)*step
             with self.store.db() as db:
                 have = {r[0] for r in db.execute(
-                    "SELECT t FROM candles WHERE id=? AND frame=? AND complete AND available IS NOT NULL AND t>=?",
-                    (ident,job,start))}
+                    "SELECT t FROM candles WHERE id=? AND frame=? AND complete AND available BETWEEN t+? AND ? AND t>=?",
+                    (ident,job,step,now,start))}
             if meta.get("listed"):
                 start = max(start,min(edge,meta["listed"]//step*step))
             required = range(max(start,edge-49*step),edge,step)
+            if research and required and all(t in have for t in required):
+                return True
             start = next((t for t in range(start,edge+step,step) if t not in have),edge)
             rows = feeds.history(lambda op,**kw:self.request(kind,op,**kw),
                                  meta,job,start,edge+step,now)
@@ -157,9 +159,12 @@ class Worker:
                     wanted[ident,"funding"] = meta
         # Explicit user demand shares job keys but always takes precedence.
         research = set()
+        priority = set()
         for ident,meta,depth in self.store.scanner_jobs(self.venue,clock()):
+            if depth in (2,3):
+                priority.add(ident)
             tasks = ["5m","1h"]
-            if depth:
+            if depth in (1,2):
                 tasks.append("book")
             if self.venue=="MEXC" and meta["kind"]=="perp":
                 tasks.append("funding")
@@ -176,8 +181,16 @@ class Worker:
                 self.partial.pop(key,None)
                 if key not in self.failures and job in ("5m","1h"):
                     self.due.pop(key,None)
-            jobs.append(((ident,job) in research,self.due.get(key,0),ident,job))
-        for auto,_,ident,job in sorted(jobs):
+            auto = (ident,job) in research
+            due = self.due.get(key,0)
+            # Owner jobs first. Age overdue work out of the priority tiers.
+            tier = (0 if ident in priority and job=="5m" else
+                    1 if ident in priority and job=="1h" else
+                    2 if job=="5m" else 3 if job=="1h" else 4)
+            if due and due < time.monotonic()-90:
+                tier = -1
+            jobs.append((auto,tier if auto else 0,due,ident,job))
+        for auto,_,_,ident,job in sorted(jobs):
             meta = wanted[ident,job]
             gap = {"book":30,"funding":120,"1m":30,"5m":60,"15m":90,"1h":120,
                    "4h":180,"1d":300}[job]

@@ -8,7 +8,7 @@ from urllib.parse import urlencode
 from .market_store import APP_ID, ROOT, MarketStore
 from .research import Research, ACTIVE, STEP
 
-TABS = {"all":"Shortlist","active":"Active","emerging":"Emerging","bullish":"Bullish",
+TABS = {"all":"Shortlist","active":"Active","pending":"Pending close","emerging":"Emerging","bullish":"Bullish",
         "bearish":"Bearish","volume":"Unusual volume","position":"Positioning",
         "breaks":"Range breaks","risk":"Risk warnings","rejected":"Rejected","history":"History"}
 SORTS = {"score":"Interest","risk":"Risk","coverage":"Completeness","time":"Most recent"}
@@ -127,6 +127,7 @@ def context(params,now):
         args = values if history else [*live_args,*values]
         criteria = {
             "active":ACTIVE_SQL,
+            "pending":"status='Pending close'",
             "emerging":"""(json_extract(report,'$.metrics.recent') OR json_extract(report,'$.metrics.first_seen')
                         OR json_extract(report,'$.metrics.new_venue') OR json_extract(report,'$.early'))""",
             "bullish":"direction='bullish'","bearish":"direction='bearish'",

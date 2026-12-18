@@ -17,6 +17,11 @@
     <p>Listed {{ when(x.listed) }} · First seen here {{ when(x.seen) }}</p>
     <p>Quote {{ when(x.source) }} · Received {{ when(x.received) }} · Live quotes are provisional.</p>
     {% if now-detail.as_of>75000 %}<p class="loss">Historical evidence. Check current data before further research.</p>{% endif %}
+    {% if detail.get('pending') %}
+      <p>Latest 5m close unavailable. Previous active assessment at {{ when(detail.pending.as_of) }}
+      · {{ detail.pending.direction }} · Interest {{ detail.pending.score }}/100. Historical only.
+      Pending window ends {{ when(detail.pending.until) }}.</p>
+    {% endif %}
     {% if previous and detail.get('score') is not none %}
       <p>Previous saved assessment · {{ when(previous.as_of) }} · {{ previous.status }}
       · Interest {{ fmt(previous.score,1,2) }} → {{ fmt(detail.score,1,2) }}
@@ -156,8 +161,15 @@
       {% endfor %}
     </details>
     {% endif %}
+    {% if 'ready_5m' in summary %}
+    <p>Last scan · {{ summary.seconds_after_close }}s after close · {{ summary.ready_5m }}/{{ summary.shortlisted }} complete 5m windows
+    · {{ summary.latest_missing }} missing latest close · {{ summary.pending }} pending reassessment</p>
+    <p>Excluded from discovery by Bybit perpetual symbol list · {% for k,n in summary.excluded.items() %}{{ k }} {{ n }} {{ '· ' if not loop.last }}{% endfor %}. Other symbols may be unclassified.</p>
+    {% endif %}
     <details><summary>Mean completeness across recent scans</summary>
-    {% for run in trend %}<p>{{ when(run.completed) }} · {{ run.completeness ~ '%' if run.completeness is not none else '—' }} · {{ run.warming }} warming up</p>{% endfor %}
+    {% for run in trend %}<p>{{ when(run.completed) }} · {{ run.completeness ~ '%' if run.completeness is not none else '—' }} · {{ run.warming }} warming up
+      {% if 'pending' in run %} · {{ run.pending }} pending · {{ run.latest_missing }} missing latest close
+      · {{ run.recovered }} restored 5m windows{% if run.recovered %} · longest observed wait {{ run.max_recovery_ms//1000 }}s{% endif %}{% endif %}</p>{% endfor %}
     </details>
     <p>Fresh coverage · {% for name,c in summary.coverage.items() %}{{ name }} {{ c[0] }}/{{ c[1] }}{{ ' · ' if not loop.last }}{% else %}No local quotes yet{% endfor %}</p>
   </section>
