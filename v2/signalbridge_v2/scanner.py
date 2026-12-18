@@ -111,7 +111,7 @@ def capture(db,items,now):
     db.executemany("INSERT OR IGNORE INTO depth VALUES(?,?,?,?)",books)
 
 
-def shortlist(items,now,limit):
+def shortlist(items,now,limit,retained=()):
     valid = [x for x in items if not x["invalid"]]
     def rank(x):
         old = x.get("prior",{})
@@ -143,9 +143,19 @@ def shortlist(items,now,limit):
     if pool:
         offset = ((now//(30*MINUTE))*slots)%len(pool)
         take(pool[offset:]+pool[:offset],slots)
+    protected = set(picked)
     take((x for x in queue if x["kind"]=="perp"),max(1,limit*3//4-len(picked)))
     take((x for x in queue if x["kind"]=="spot"),limit//5)
     take(queue,limit)
+    # Only replace displaced candidates. Preserve the original core and rotating slots.
+    if retained and limit>=10:
+        displaced = [x for x in queue if x["id"] not in picked and
+                     not x["limits"] and x.get("rid") in retained]
+        replaceable = [i for i in reversed(picked) if i not in protected and
+                       picked[i].get("rid") not in retained]
+        for i,x in zip(replaceable,displaced[:limit//5]):
+            del picked[i]
+            picked[x["id"]] = x
     return picked
 
 
@@ -187,7 +197,16 @@ def technical_report(db, ident, now):
             """SELECT t,o,h,l,c,complete,available FROM candles
                WHERE id=? AND frame=? AND t>=? AND t<? AND complete AND available<=?""",
             (ident,label,edge-technical.WINDOW*step,edge,now))}
-    return technical.analyze(data,now,steps)
+    result = technical.analyze(data,now,steps)
+    for label,step in steps.items():
+        frame = result["frames"][label]
+        edge = now//step*step
+        missing = [t for t in range(edge-technical.WINDOW*step,edge,step)
+                   if t not in data[label] or data[label][t]["available"] < t+step]
+        frame.update(present=technical.WINDOW-len(missing),required=technical.WINDOW,
+                     missing_close=missing[0]+step if missing else None,
+                     latest_missing=edge-step in missing)
+    return result
 
 
 def peers(items):
@@ -229,7 +248,11 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
             repo.prune(db,now)
         repo.settle(db,now)
 
-    picked = shortlist(valid,now,p.limit)
+        retained = {r[0] for r in db.execute(
+            "SELECT id FROM events WHERE status IN (?,?,?) AND expires>? AND latest>=?",
+            (*repo.ACTIVE,now,now-5*MINUTE))}
+
+    picked = shortlist(valid,now,p.limit,retained)
     request_history(market,picked,now)
     match = peers(valid)
     needed = dict(picked)

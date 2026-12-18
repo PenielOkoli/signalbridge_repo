@@ -42,6 +42,11 @@ def chart(x,when):
               (x["symbol"],x["venue"],x["kind"],when,STEP,when))][::-1]
 
 
+CURRENT = """ FROM events JOIN instruments USING(id)
+    WHERE status!='Expired' AND expires>? AND json_extract(report,'$.instrument.source')>=?"""
+ACTIVE_SQL = "status IN (?,?,?)"
+
+
 def context(params,now):
     tab = params.get("tab","all")
     history = tab=="history"
@@ -70,6 +75,26 @@ def context(params,now):
         if not last:
             return ctx
         summary = json.loads(last[0])
+        live_args = [now,now-75000]
+        filters = ""
+        values = []
+        for field,value in (("kind",kind),("venue",venue)):
+            if value:
+                filters += " AND "+field+"=?"
+                values.append(value)
+        if q:
+            filters += " AND instr(upper(symbol),?)>0"
+            values.append(q)
+        summary["scan_active"] = summary["active"]
+        summary["active"] = db.execute("SELECT count(*)"+CURRENT+filters+" AND "+ACTIVE_SQL,
+                                       [*live_args,*values,*ACTIVE]).fetchone()[0]
+        ctx["hidden"] = db.execute("""SELECT symbol,venue,kind,expires,
+            json_extract(report,'$.instrument.source') AS source
+            FROM events JOIN instruments USING(id) WHERE """+ACTIVE_SQL+filters+
+            """ AND (expires<=? OR json_extract(report,'$.instrument.source')<?)
+            ORDER BY latest DESC LIMIT 5""",[*ACTIVE,*values,*live_args]).fetchall()
+        ctx["trend"] = [json.loads(r[0]) for r in db.execute(
+            "SELECT summary FROM runs ORDER BY t DESC LIMIT 5")][::-1]
         ctx.update(summary=summary,late=now-summary["completed"]>summary.get("interval",60)*2000+15000)
         if uid:
             row = db.execute("SELECT body FROM snapshots WHERE uid=?" if history else
@@ -77,6 +102,10 @@ def context(params,now):
             if not row:
                 raise ValueError
             body = json.loads(row[0])
+            previous = db.execute("""SELECT t,body FROM snapshots WHERE id=(
+                SELECT id FROM """+("snapshots" if history else "events")+""" WHERE uid=?)
+                AND t<? AND cohort!='baseline' ORDER BY t DESC LIMIT 1""",(uid,body["as_of"])).fetchone()
+            ctx["previous"] = json.loads(previous["body"]) if previous else None
             point = uid if history else db.execute(
                 "SELECT uid FROM snapshots WHERE event=? ORDER BY t DESC LIMIT 1",(uid,)).fetchone()
             point = point if history else point[0] if point else None
@@ -93,18 +122,11 @@ def context(params,now):
         else:
             sql = """SELECT uid,latest AS moment,status AS state,symbol,kind,venue,direction,
                    score/100.0 AS interest,risk,json_extract(report,'$.completeness') AS coverage
-                   FROM events JOIN instruments USING(id) WHERE status!='Expired' AND expires>?
-                   AND json_extract(report,'$.instrument.source')>=?"""
-        args = [] if history else [now,now-75000]
-        for field,value in (("kind",kind),("venue",venue)):
-            if value:
-                sql += " AND "+field+"=?"
-                args.append(value)
-        if q:
-            sql += " AND instr(upper(symbol),?)>0"
-            args.append(q)
+                   """ + CURRENT
+        sql += filters
+        args = values if history else [*live_args,*values]
         criteria = {
-            "active":"status IN (?,?,?)",
+            "active":ACTIVE_SQL,
             "emerging":"""(json_extract(report,'$.metrics.recent') OR json_extract(report,'$.metrics.first_seen')
                         OR json_extract(report,'$.metrics.new_venue') OR json_extract(report,'$.early'))""",
             "bullish":"direction='bullish'","bearish":"direction='bearish'",

@@ -17,6 +17,16 @@
     <p>Listed {{ when(x.listed) }} · First seen here {{ when(x.seen) }}</p>
     <p>Quote {{ when(x.source) }} · Received {{ when(x.received) }} · Live quotes are provisional.</p>
     {% if now-detail.as_of>75000 %}<p class="loss">Historical evidence. Check current data before further research.</p>{% endif %}
+    {% if previous and detail.get('score') is not none %}
+      <p>Previous saved assessment · {{ when(previous.as_of) }} · {{ previous.status }}
+      · Interest {{ fmt(previous.score,1,2) }} → {{ fmt(detail.score,1,2) }}
+      · Coverage {{ previous.completeness }}% → {{ detail.completeness }}%</p>
+      {% if previous.completeness != detail.completeness %}<p>Evidence coverage changed. Missing inputs earn zero points, so the score change may reflect data availability.</p>{% endif %}
+    {% endif %}
+    {% for label,f in detail.get('technical',{}).get('frames',{}).items() if 'present' in f %}
+      <p>{{ label }} · {{ f.present }}/{{ f.required }} closed bars available
+      {% if f.missing_close %} · First missing close {{ when(f.missing_close) }}{% if f.latest_missing %} · Latest close missing{% endif %}{% endif %}</p>
+    {% endfor %}
     {% if detail.get('assessment') %}
     {% set a = detail.assessment %}
     <section aria-label="Setup assessment">
@@ -132,12 +142,23 @@
   <section class="card">
     <div class="title"><h2>Scanner status</h2><span class="pill {{ 'stale' if late else 'fresh' }}">{{ 'Update overdue' if late else 'Recent scan' }}</span></div>
     <p>Last scan {{ when(summary.completed) }} · {{ summary.duration_ms }} ms · v{{ summary.version }} · {{ summary.config }}</p>
-    <p>Counts describe the last scan. A stale quote leaves current tables even if the scanner has stopped.</p>
+    <p>Active discoveries uses the current filters and excludes expired assessments and quotes older than 75 seconds. Last scan across all markets · {{ summary.scan_active }} active. Other counts describe that scan.</p>
     <div class="feed-grid">
     {% for key,label in [('scanned','Instruments scanned'),('eligible','Eligible'),('shortlisted','Shortlisted'),('warming','Warming up'),('active','Active discoveries'),('high','High risk'),('invalid','Unavailable / invalid'),('completeness','Mean completeness')] %}
       <div><small>{{ label }}</small><h2>{{ summary[key] if summary[key] is not none else '—' }}{{ '%' if key=='completeness' and summary[key] is not none }}</h2></div>
     {% endfor %}
     </div>
+    {% if hidden %}
+    <details><summary>Why active observations are hidden</summary>
+      {% for item in hidden %}
+      <p>{{ item.symbol }} · {{ item.venue }} {{ item.kind }} ·
+      {{ 'Assessment expired' if item.expires<=now else 'Quote older than 75 seconds' }} · Quote {{ when(item.source) }}</p>
+      {% endfor %}
+    </details>
+    {% endif %}
+    <details><summary>Mean completeness across recent scans</summary>
+    {% for run in trend %}<p>{{ when(run.completed) }} · {{ run.completeness ~ '%' if run.completeness is not none else '—' }} · {{ run.warming }} warming up</p>{% endfor %}
+    </details>
     <p>Fresh coverage · {% for name,c in summary.coverage.items() %}{{ name }} {{ c[0] }}/{{ c[1] }}{{ ' · ' if not loop.last }}{% else %}No local quotes yet{% endfor %}</p>
   </section>
   <nav class="subnav" aria-label="Discovery views">

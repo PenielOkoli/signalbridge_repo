@@ -33,6 +33,10 @@ class Stopped(Exception):
     pass
 
 
+class FeedIssue(ValueError):
+    """Only fixed, local messages may be displayed."""
+
+
 class Worker:
     def __init__(self, venue, store, stop, transport=public_http.get, keep=300):
         self.venue, self.store, self.stop = venue, store, stop
@@ -40,6 +44,7 @@ class Worker:
         self.blocked = self.next_call = 0
         self.due, self.failures = {}, {}
         self.automatic = set()
+        self.partial = {}
         self.failed = False
 
     def request(self, kind, op, **options):
@@ -48,7 +53,7 @@ class Worker:
         self.next_call = time.monotonic()+0.6
         return self.transport(self.venue,kind,op,**options)
 
-    def execute(self, kind, job, gap, task):
+    def execute(self, kind, job, gap, task, symbol=""):
         key = kind,job
         start = time.monotonic()
         if start < max(self.blocked,self.due.get(key,0)) or self.stop.is_set():
@@ -62,6 +67,8 @@ class Worker:
                 self.blocked = time.monotonic() + (610 if exc.status==403 else 120)
         except (OSError,http.client.HTTPException) as exc:
             error = type(exc).__name__
+        except FeedIssue as exc:
+            error = str(exc)
         except (ValueError, KeyError, TypeError, AttributeError, IndexError, ArithmeticError, RecursionError):
             error = "Invalid or incomplete public response"
         end = time.monotonic()
@@ -74,11 +81,12 @@ class Worker:
             if n>=3:
                 error += " (circuit open)"
         else:
-            self.failures.pop(key,None)
+            if self.failures.pop(key,None):
+                print(self.venue,kind,symbol,job,"recovered",flush=True)
         self.due[key] = end+gap
         self.store.record(self.venue,kind,job,clock(),int((end-start)*1000),error)
         if error:
-            print(self.venue,kind,job,error,flush=True)
+            print(self.venue,kind,symbol,job,error,"failure",n,"retry in at least",int(gap),"s",flush=True)
         return not error
 
     def metadata(self, kind):
@@ -88,7 +96,7 @@ class Worker:
     def ticks(self, kind):
         meta = self.store.universe(self.venue,kind)
         if not meta:
-            raise ValueError
+            raise FeedIssue("No active catalog for tickers")
         start = clock()
         body = self.request(kind,"ticks")
         now = clock()
@@ -97,6 +105,8 @@ class Worker:
         for row in feeds.unwrap(self.venue,kind,"ticks",body):
             if isinstance(row,dict) and (symbol:=row.get("symbol")) in meta:
                 items[symbol] = feeds.ticker(meta[symbol],row,source)
+        if not items:
+            raise FeedIssue("No matching ticker symbols")
         self.store.ticks(self.venue,kind,items,now,now-start)
 
     def detail(self, ident, meta, job, research=False):
@@ -113,15 +123,19 @@ class Worker:
                     (ident,job,start))}
             if meta.get("listed"):
                 start = max(start,min(edge,meta["listed"]//step*step))
+            required = range(max(start,edge-49*step),edge,step)
             start = next((t for t in range(start,edge+step,step) if t not in have),edge)
             rows = feeds.history(lambda op,**kw:self.request(kind,op,**kw),
                                  meta,job,start,edge+step,now)
             if not rows:
-                raise ValueError
+                raise FeedIssue("No valid candles in requested window")
             self.store.bars(ident,job,rows)
-            if research and edge-step not in have and not any(
-                    r[0]==edge-step and r[-1] for r in rows):
-                return False
+            if research:
+                have.update(r[0] for r in rows if r[-1])
+                missing = [t for t in required if t not in have]
+                if missing:
+                    reason = "latest close pending" if missing[-1]==edge-step else "internal gap"
+                    return f"{reason}, {len(missing)} closed bars missing"
         else:
             body = self.request(kind,job,symbol=meta["symbol"])
             result = feeds.detail(meta,job,body)
@@ -159,6 +173,7 @@ class Worker:
             key = meta["kind"],f"{ident}:{job}"
             if (ident,job) not in research and key in self.automatic:
                 self.automatic.discard(key)
+                self.partial.pop(key,None)
                 if key not in self.failures and job in ("5m","1h"):
                     self.due.pop(key,None)
             jobs.append(((ident,job) in research,self.due.get(key,0),ident,job))
@@ -174,15 +189,26 @@ class Worker:
                     seconds = public_http.FRAMES[job][0]//1000
                     gap = seconds - int(time.time())%seconds + 2
             key = meta["kind"],f"{ident}:{job}"
+            ready = None
             def collect():
                 nonlocal ready
                 ready = self.detail(ident,meta,job,auto)
-            ready = False
-            ran = self.execute(*key,gap,collect)
+            symbol = str(meta["symbol"])
+            ran = self.execute(*key,gap,collect,symbol if symbol.isascii() and symbol.isprintable() else "")
             if auto and ran:
                 self.automatic.add(key)
-                if not ready:
-                    self.due[key] = time.monotonic()+60
+                if job in ("5m","1h"):
+                    # Anchor to wall time, excluding time spent fetching pages.
+                    remaining = seconds - time.time()%seconds + 2
+                    if ready is not True:
+                        count = self.partial.get(key,0)+1
+                        self.partial[key] = count
+                        remaining = min(remaining,15 if count==1 else 60 if count==2 else 120)
+                        if count in (1,3):
+                            print(self.venue,meta["kind"],symbol,job,ready,"attempt",count,flush=True)
+                    elif self.partial.pop(key,None):
+                        print(self.venue,meta["kind"],symbol,job,"history recovered",flush=True)
+                    self.due[key] = time.monotonic()+min(gap,remaining)
             if ran is not None and not once:
                 break
 
