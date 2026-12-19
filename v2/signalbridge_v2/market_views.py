@@ -164,6 +164,9 @@ def context(view, params):
             from .social_store import related as social_match
             page["pulse"] = social_match(detail["instrument"]["symbol"], detail["as_of"],
                                          (detail.get("metrics") or {}).get("return_1h"))
+            from .evidence_pack import build
+            page["packet"] = build(detail,page["headlines"],page["pulse"],page.get("previous"),
+                                   page["now"],page["history"],page.get("expires"))
         return page
     store = MarketStore()
     now = clock()

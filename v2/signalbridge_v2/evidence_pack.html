@@ -1,0 +1,23 @@
+<section class="card" aria-label="Research evidence">
+  {% set e=packet.data %}
+  <div class="eyebrow">Research evidence · {{ when(e.scan.as_of) }}</div>
+  <h2>{{ 'Review only' if packet.blockers else 'Core checks passed' }}</h2>
+  {% if packet.blockers %}<p>{{ packet.blockers|join(' · ') }}</p>{% endif %}
+  <p>Local preview only. No AI request or trade. Later price outcomes are excluded.</p>
+  <div class="ai-grid">
+    <div><b>Market · {{ e.market.venue }}</b>
+      <p>{{ e.technical|length }}/2 closed windows · {{ e.scan.completeness if e.scan.completeness is not none else '—' }}% scanner coverage</p>
+      <p>Hype flags · {{ e.hype.level or 'Unavailable' }}</p>
+    </div>
+    <div><b>CoinGecko</b><p>{{ e.identity }}</p>
+      {% if e.unverified_coingecko %}<p>{{ e.unverified_coingecko.id }} · {{ when(e.unverified_coingecko.seen) }}</p>{% endif %}
+    </div>
+    <div><b>Public context</b><p>{{ e.unverified_headlines|length }} retained headline matches</p>
+      <p>{% if e.discussion %}{{ e.discussion.count }} mentions · {{ e.discussion.tone }}{% else %}No matching discussion available{% endif %}</p>
+    </div>
+  </div>
+  <details><summary>Inspect evidence · {{ packet.fingerprint[:12] }}</summary>
+    <p>Reconstructed from retained records. Ticker matches may refer to another asset. Times below are Unix milliseconds. Missing values are unknown.</p>
+    <pre class="evidence-json">{{ e|tojson(indent=2) }}</pre>
+  </details>
+</section>

@@ -100,7 +100,7 @@ def context(params,now):
         ctx.update(summary=summary,late=now-summary["completed"]>summary.get("interval",60)*2000+15000)
         if uid:
             row = db.execute("SELECT body FROM snapshots WHERE uid=?" if history else
-                             "SELECT report FROM events WHERE uid=?",(uid,)).fetchone()
+                             "SELECT report,expires FROM events WHERE uid=?",(uid,)).fetchone()
             if not row:
                 raise ValueError
             body = json.loads(row[0])
@@ -112,7 +112,7 @@ def context(params,now):
                 "SELECT uid FROM snapshots WHERE event=? ORDER BY t DESC LIMIT 1",(uid,)).fetchone()
             point = point if history else point[0] if point else None
             outcomes = db.execute("SELECT * FROM outcomes WHERE snapshot=? ORDER BY minutes",(point,)).fetchall()
-            return dict(ctx,detail=body,outcomes=outcomes,bars=chart(body["instrument"],body["as_of"]))
+            return dict(ctx,detail=body,expires=None if history else row[1],outcomes=outcomes,bars=chart(body["instrument"],body["as_of"]))
 
         if history:
             # Keep archived bodies out of the listing. Fetch full evidence only for a selected point.

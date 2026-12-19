@@ -45,6 +45,7 @@
       <p>Core requires both candle windows, volume, turnover, structure, spread and returns. This is a data check only.</p>
     </details>
     {% endif %}
+    {% if packet is defined %}{% include "evidence_pack.html" %}{% endif %}
     {% if detail.get("hype") %}{% include "hype.html" %}{% endif %}
     {% if pulse is defined and pulse %}
     <p>Social sample at scan time · {{ pulse.count }} mentions in the preceding hour · {{ pulse.tone }} tone{% if pulse.concentrated %} · Concentrated activity{% endif %}{% if pulse.opposed %} · Tone and hourly price movement differ{% endif %}. Research only. Score unchanged.</p>
