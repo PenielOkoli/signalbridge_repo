@@ -134,6 +134,8 @@ def create_app() -> FastAPI:
                     context["prefs"] = preferences(db)
                 elif view == "ai":
                     from .ai_plan import forecast
+                    from .provider_report import load_report
+                    context["diagnostics"] = load_report()
                     try:
                         context["plan"] = forecast(request.query_params.multi_items())
                     except ValueError:

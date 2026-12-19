@@ -1,6 +1,30 @@
 <section class="card">
+  <div class="title"><h2>Provider checks</h2><span class="offline">Automated research off</span></div>
+  {% if diagnostics is defined and diagnostics %}
+    <div class="ai-grid">
+    {% for key, label in [('openai','OpenAI'),('deepseek','DeepSeek')] %}
+      {% set d=diagnostics.providers[key] %}
+      <div><strong>{{ label }} · {{ 'stale' if d.stale else d.state }}</strong>
+      <p>{{ d.listed }}/{{ d.total }} models listed · {{ d.latency }} ms</p>
+      <small>{{ local_time(d.checked) }}</small></div>
+    {% endfor %}
+    </div>
+    <p>Model access checks every 30 minutes. Reload for the latest result. Billing and generation access can differ.</p>
+    <p>OpenAI key reminder · {% if diagnostics.days <= 3 %}Check expiry now{% else %}Review in about {{ diagnostics.days }} days{% endif %}. Based on 30 days from installation. Verify the exact expiry in OpenAI. Check DeepSeek expiry separately.</p>
+    {% set t=diagnostics.test %}
+    <h3>One-time Luna test · {{ 'paused' if diagnostics.paused else 'manual only' }}</h3>
+    {% if t %}
+      <strong>{{ t.outcome }} · {{ local_time(t.started) }}</strong>
+      {% if t.inputs is not none %}<p>{{ t.inputs }} input tokens · {{ t.outputs }} output tokens</p>{% endif %}
+      <p>{{ 'Estimated cost' if t.state=='settled' else 'Unresolved reservation' }} ${{ t.usd }}{% if t.latency is not none %} · {{ t.latency }} ms{% endif %}. Check provider billing for final charges.</p>
+    {% else %}<p>No test recorded in this ledger.</p>{% endif %}
+  {% else %}
+    <p>No readable worker report. Install or check the provider service on Azure.</p>
+  {% endif %}
+</section>
+<section class="card">
   <div class="title"><h2>30-day forecast</h2><span class="offline">Paid AI disabled</span></div>
-  <p>Simulation only. No keys are read or requests sent. Allowances are editable assumptions. Account balances and connection health are not monitored here.</p>
+  <p>Simulation only. No keys are read or requests sent. Allowances are editable assumptions. Forecasts do not use live balances.</p>
   <div class="ai-grid">
     {% for label, cost in [('Requested after repeats removed',plan.requested),('Within limits',plan.projected),('Unused combined budget',plan.unused)] %}
     <div><small>{{ label }}</small><h2>${{ cost }}</h2></div>
