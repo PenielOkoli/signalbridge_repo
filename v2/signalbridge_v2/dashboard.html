@@ -39,7 +39,7 @@
   </div>
   {% if current %}
   <nav class="wrap" aria-label="Workspace">
-    {% for key, label in [('overview','Overview'), ('discovery','Discovery'), ('news','News'), ('social','Social'), ('fundamentals','Fundamentals'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
+    {% for key, label in [('overview','Overview'), ('discovery','Discovery'), ('ai','AI research'), ('news','News'), ('social','Social'), ('fundamentals','Fundamentals'), ('markets','Markets'), ('watchlist','Watchlist'), ('comparison','Exchange comparison'), ('quality','Data quality'), ('settings','Settings'), ('security','Security'), ('activity','Activity'), ('backups','Backups')] %}
       <a href="/{{ '' if key == 'overview' else key }}" {% if key == view %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -130,12 +130,14 @@
       <section class="card ai">
         <div class="title"><h2>AI expenditure</h2><span class="offline"><i></i>Disabled</span></div>
         <div class="spend"><strong>${{ status.ai.spent_usd }}</strong><span>of ${{ status.ai.budget_usd }} budget</span></div>
-        <p>Hosted AI calls are blocked.</p>
+        <p>Hosted AI calls are blocked. <a href="/ai">Plan AI costs</a></p>
       </section>
     </aside>
   </div>
   {% elif view == 'fundamentals' %}
     {% include "fundamentals.html" %}
+  {% elif view == 'ai' %}
+    {% include "ai_plan.html" %}
   {% elif view == 'social' %}
     {% include "social.html" %}
   {% elif view == 'news' %}

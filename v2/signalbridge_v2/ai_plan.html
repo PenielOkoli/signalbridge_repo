@@ -1,0 +1,39 @@
+<section class="card">
+  <div class="title"><h2>30-day forecast</h2><span class="offline">Paid AI disabled</span></div>
+  <p>Simulation only. No keys are read or requests sent. Allowances are editable assumptions. Account balances and connection health are not monitored here.</p>
+  <div class="ai-grid">
+    {% for label, cost in [('Requested after repeats removed',plan.requested),('Within limits',plan.projected),('Unused combined budget',plan.unused)] %}
+    <div><small>{{ label }}</small><h2>${{ cost }}</h2></div>
+    {% endfor %}
+  </div>
+  <p>{{ plan.skipped }} repeats removed · {{ plan.blocked }} calls blocked{% if plan.first %} · First block on day {{ plan.first }}{% endif %}</p>
+  {% if plan.over %}<p>Requested usage exceeds the $10 target.</p>{% endif %}
+  <p>OpenAI ${{ plan.providers.OpenAI }} · DeepSeek ${{ plan.providers.DeepSeek }} · Actual calls from this planner 0</p>
+</section>
+<section class="card">
+  <h2>Model assignments</h2>
+  <div class="ai-grid">
+  {% for m, allowed, blocked, cost, reason in plan.rows %}
+    <div><strong>{{ m.name }}</strong><p>{{ m.role }}</p>
+    <p>${{ cost }} of ${{ m.cap }} · {{ allowed }} calls</p>
+    {% if blocked %}<p>{{ blocked }} blocked by {{ reason }}</p>{% endif %}</div>
+  {% endfor %}
+  </div>
+</section>
+<section class="card">
+  <h2>Compare a workload</h2>
+  <p>Try $8 for OpenAI and $3 for DeepSeek to model the full workload. Changing these values never purchases credit.</p>
+  <form method="get" action="/ai">
+    <div class="ai-grid">
+    {% for k,label,default,lo,hi in plan.fields %}
+      <label>{{ label }}<input type="number" required name="{{ k }}" min="{{ lo }}" max="{{ hi }}" step="1" value="{{ plan.args[k] }}"></label>
+    {% endfor %}
+    </div>
+    <button type="submit">Recalculate</button> <a href="/ai">Reset</a>
+  </form>
+  <details><summary>How estimates work</summary>
+    <p>Daily batches follow the displayed model order. Repeat counts round down per model each day. We apply model and provider allowances and a combined limit up to $15. Unused funds may be too small for another request.</p>
+    <p>Standard short prompts and peak uncached DeepSeek rates, 19 Dec 2026. Include reasoning in billable output. Search, retries, taxes and other tools excluded. Costs shown to four decimal places.</p>
+    {% for m, a, b, c, r in plan.rows %}<p>{{ m.name }} · per million tokens · input ${{ m.incoming / 1000 }} · output ${{ m.outgoing / 1000 }}</p>{% endfor %}
+  </details>
+</section>

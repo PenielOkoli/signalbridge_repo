@@ -24,7 +24,7 @@ from .storage import Store, audit, preferences, save_preferences
 SESSION = "sbv2_session"
 GUEST = "sbv2_guest"
 AUTH = {"setup", "login", "recover"}
-PAGES = {"", "status", "security", "settings", "activity", "backups", *market_views.VIEWS}
+PAGES = {"ai", "", "status", "security", "settings", "activity", "backups", *market_views.VIEWS}
 ACTIONS = {"logout", "sessions/revoke", "settings", "backups", "market-action"}
 LIMIT = 8192
 
@@ -132,6 +132,12 @@ def create_app() -> FastAPI:
                 context = {}
                 if view in {"overview", "settings"}:
                     context["prefs"] = preferences(db)
+                elif view == "ai":
+                    from .ai_plan import forecast
+                    try:
+                        context["plan"] = forecast(request.query_params.multi_items())
+                    except ValueError:
+                        return Response("Invalid forecast. Return to /ai.", status_code=422)
                 elif view in market_views.VIEWS:
                     try:
                         context = market_views.context(view,request.query_params)

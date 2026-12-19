@@ -232,3 +232,9 @@ td { overflow-wrap: anywhere; }
 body.locked > :not(#connection) { display:none !important; }
 #connection[hidden] { display:none !important; }
 #connection { margin:12vh auto; max-width:36rem; }
+
+.ai-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:16px;margin:20px 0}
+.ai-grid > div {border:1px solid var(--line);border-radius:12px;padding:16px;overflow-wrap:anywhere}
+.ai-grid input {display:block;width:100%;margin-top:6px}
+.ai-grid label {min-width:0}
+.ai-grid + button {margin:0 16px 18px 0}

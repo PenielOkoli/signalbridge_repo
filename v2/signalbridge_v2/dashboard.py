@@ -21,6 +21,7 @@ SCRIPT_HASH = b64encode(sha256(SCRIPT.encode()).digest()).decode()
 WAT = ZoneInfo("Africa/Lagos")
 TEMPLATES = Environment(loader=FileSystemLoader(HERE), autoescape=True, undefined=StrictUndefined)
 TITLES = {
+    "ai": "AI research planner",
     **market_views.VIEWS,
     "overview": "System overview", "settings": "Risk settings", "activity": "Activity history",
     "security": "Security & sessions", "backups": "Database backups", "login": "Welcome back",
