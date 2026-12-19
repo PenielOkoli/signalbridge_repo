@@ -1,3 +1,26 @@
+{% if reports is defined %}
+<section class="card" id="manual">
+  <div class="title"><h2>Manual research</h2><a href="/discovery?tab=active">Active discoveries</a></div>
+  <p>{{ "Available · one approval per report" if manual_ready else "Paused or worker unavailable" }} · No automatic requests</p>
+  <p>Up to 5 attempts per WAT day · $0.10 pilot allocation across this ledger. Reload to update.</p>
+  {% if queued %}<p role="status">Request pending. <a href="/ai">Check result</a></p>{% endif %}
+  {% for r in reports %}
+    <details {% if loop.first %}open{% endif %}>
+      <summary>{{ r.market }} · {{ r.status }} · {{ local_time(r.time) }}</summary>
+      <p>Evidence {{ r.ref }} · GPT-6 Luna · {{ r.ms }} ms</p>
+      {% if r.tokens %}<p>{{ r.tokens[0] }} input · {{ r.tokens[1] }} output tokens · Estimated ${{ r.cost }}</p>{% endif %}
+      {% if r.sections %}
+        <p>Historical AI interpretation. Check each reference against the saved data. No outcome data or external search.</p>
+        {% for section in r.sections %}
+          <h3>{{ section.title }}</h3><p>{{ section.text }}</p>
+          <small>Evidence · {{ section.refs|join(', ') }}</small>
+        {% endfor %}
+        <details><summary>Saved evidence</summary><pre class="evidence-json">{{ r.evidence|tojson(indent=2) }}</pre></details>
+      {% endif %}
+    </details>
+  {% else %}<p>No reports yet. Open an active symbol with complete core evidence to request one.</p>{% endfor %}
+</section>
+{% endif %}
 <section class="card">
   <div class="title"><h2>Provider checks</h2><span class="offline">Automated research off</span></div>
   {% if diagnostics is defined and diagnostics %}
@@ -23,7 +46,7 @@
   {% endif %}
 </section>
 <section class="card">
-  <div class="title"><h2>30-day forecast</h2><span class="offline">Paid AI disabled</span></div>
+  <div class="title"><h2>30-day forecast</h2><span class="offline">Paid AI disabled for forecasts</span></div>
   <p>Simulation only. No keys are read or requests sent. Allowances are editable assumptions. Forecasts do not use live balances.</p>
   <div class="ai-grid">
     {% for label, cost in [('Requested after repeats removed',plan.requested),('Within limits',plan.projected),('Unused combined budget',plan.unused)] %}

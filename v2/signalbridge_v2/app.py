@@ -13,7 +13,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from . import __version__
-from . import market_views
+from . import market_views, manual_report
 from .backups import create_backup, inventory
 from .config import ConfigurationError, InvalidPreferences, load_settings
 from .dashboard import render, snapshot, STYLES, SCRIPT_HASH
@@ -25,7 +25,7 @@ SESSION = "sbv2_session"
 GUEST = "sbv2_guest"
 AUTH = {"setup", "login", "recover"}
 PAGES = {"ai", "", "status", "security", "settings", "activity", "backups", *market_views.VIEWS}
-ACTIONS = {"logout", "sessions/revoke", "settings", "backups", "market-action"}
+ACTIONS = {"manual-report", "logout", "sessions/revoke", "settings", "backups", "market-action"}
 LIMIT = 8192
 
 
@@ -136,6 +136,8 @@ def create_app() -> FastAPI:
                     from .ai_plan import forecast
                     from .provider_report import load_report
                     context["diagnostics"] = load_report()
+                    context.update(reports=manual_report.recent(),queued=manual_report.pending(),
+                                   manual_ready=manual_report.ready())
                     try:
                         context["plan"] = forecast(request.query_params.multi_items())
                     except ValueError:
@@ -143,6 +145,8 @@ def create_app() -> FastAPI:
                 elif view in market_views.VIEWS:
                     try:
                         context = market_views.context(view,request.query_params)
+                        if view=="discovery":
+                            context["manual_ready"]=manual_report.ready()
                     except ValueError:
                         return Response("Unknown instrument or filter. Return to Markets.",status_code=400)
                 elif view == "security":
@@ -200,6 +204,13 @@ def create_app() -> FastAPI:
                 cookie(response, SESSION, new_token or "", SESSION_LIFETIME if new_token else 0)
                 cookie(response, GUEST, "", 0)
                 return response
+
+            if route == "manual-report":
+                try:
+                    manual_report.submit(form,market_views.context)
+                except (ValueError, OSError):
+                    return Response("Request declined. Check AI research for pending work or refresh Discovery and review the latest evidence.",status_code=409)
+                return RedirectResponse("/ai#manual",303)
 
             if route == "market-action":
                 try:

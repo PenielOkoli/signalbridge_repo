@@ -3,7 +3,7 @@
   <div class="eyebrow">Research evidence · {{ when(e.scan.as_of) }}</div>
   <h2>{{ 'Review only' if packet.blockers else 'Core checks passed' }}</h2>
   {% if packet.blockers %}<p>{{ packet.blockers|join(' · ') }}</p>{% endif %}
-  <p>Local preview only. No AI request or trade. Later price outcomes are excluded.</p>
+  <p>Viewing evidence is free. No orders are placed. Later price outcomes are excluded.</p>
   <div class="ai-grid">
     <div><b>Market · {{ e.market.venue }}</b>
       <p>{{ e.technical|length }}/2 closed windows · {{ e.scan.completeness if e.scan.completeness is not none else '—' }}% scanner coverage</p>
@@ -16,6 +16,16 @@
       <p>{% if e.discussion %}{{ e.discussion.count }} mentions · {{ e.discussion.tone }}{% else %}No matching discussion available{% endif %}</p>
     </div>
   </div>
+  {% if not packet.blockers and manual_ready|default(false) and e.scan.event %}
+    <form action="/manual-report" method="post" class="stack">
+      {{ token() }}
+      <input type="hidden" name="uid" value="{{ e.scan.event }}">
+      <input type="hidden" name="fingerprint" value="{{ packet.fingerprint }}">
+      <p>One GPT-6 Luna report · estimated below $0.003. Sends this public evidence packet, including retained headline text, to OpenAI. Reports are saved on this server. No trading or recurring requests.</p>
+      <label><input type="checkbox" name="consent" value="once" required> I approve this single paid request.</label>
+      <button type="submit">Generate one research report</button>
+    </form>
+  {% endif %}
   <details><summary>Inspect evidence · {{ packet.fingerprint[:12] }}</summary>
     <p>Reconstructed from retained records. Ticker matches may refer to another asset. Times below are Unix milliseconds. Missing values are unknown.</p>
     <pre class="evidence-json">{{ e|tojson(indent=2) }}</pre>
