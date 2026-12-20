@@ -72,3 +72,37 @@ class Evidence(unittest.TestCase):
         page=TEMPLATES.get_template('evidence_pack.html').render(packet=packet,when=lambda t:local_time(t//1000))
         self.assertIn('Core checks passed',page)
         self.assertNotIn('<script>',page)
+
+    def test_frax_partial_observation(self):
+        self.report['metrics'].update(structure='breakout',return_1h='3.58',
+            return_4h='-4.64',oi_change='-2.15',relative_volume='3.40')
+        r=self.packet()['data']['review']
+        self.assertIn('opposite directions',str(r))
+        self.assertNotIn('Same quote interval',str(r))
+        self.assertIn('No precise',r['rule'])
+
+    def test_range_rules(self):
+        for state,expected in [('breakout','at or below 1.204'),('breakdown','at or above 1.1745'),
+                               ('potential bullish retest','No precise'),('wick only','No precise')]:
+            self.report['metrics'].update(structure=state,ceiling='1.204',floor='1.1745')
+            self.assertIn(expected,self.packet()['data']['review']['rule'])
+
+    def test_bad_ranges(self):
+        for level in [None,'NaN','-2','0','1','Infinity']:
+            self.report['metrics'].update(structure='breakout',ceiling=level,floor='1')
+            self.assertIn('No precise',self.packet()['data']['review']['rule'])
+
+    def test_no_future_swing(self):
+        f=self.report['technical']['frames']['5m']
+        f['regime']=dict(highs=[dict(price='1.2',confirmed_close=T+i) for i in (0,1)])
+        swings=self.packet()['data']['technical']['5m']['regime']['highs']
+        self.assertEqual(swings,[dict(price='1.2',confirmed_close=T)])
+
+    def test_matched_move(self):
+        self.report['metrics'].update(sampled_move='0.891',oi_change='-2.15')
+        self.assertIn('price +0.89% · open interest -2.15%',str(self.packet()['data']['review']))
+
+    def test_old_and_new_cards(self):
+        template=TEMPLATES.get_template('review.html')
+        self.assertEqual(template.render(e={}).strip(),'')
+        self.assertIn('No precise',template.render(e=self.packet()['data']))

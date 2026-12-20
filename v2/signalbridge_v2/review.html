@@ -1,0 +1,9 @@
+{% if e.review is defined %}
+<div class="stack">
+  <h3>Technical evidence at scan time</h3>
+  {% for line in e.review.observations %}<p>{{ line }}</p>{% endfor %}
+  <h3>Scanner rule · What would invalidate the move?</h3>
+  <p>{{ e.review.rule }}</p>
+  <small>Later candles are excluded. This rule has no order or stop attached.</small>
+</div>
+{% endif %}

@@ -65,10 +65,12 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
             blockers.append(name+' window incomplete')
         else:
             frames[name]=select(frame,'end trend ema9 ema21 rsi atr atr_pct distance efficiency bandwidth')
-            frames[name]['regime']=select(frame.get('regime') or {},'label structure volatility conflict')
+            frames[name]['regime']=select(frame.get('regime') or {},'label structure volatility conflict ratio')
+            for side in ('highs','lows'):
+                frames[name]['regime'][side]=confirmed((frame.get('regime') or {}).get(side),frame['end'])
     if report.get('pending') or report.get('rejected'):
         blockers.append('Pending or rejected assessment')
-    metrics=select(report.get('metrics') or {},'return_5m return_15m return_1h return_4h return_24h btc_relative relative_volume turnover_ratio spread_bps depth oi_change rate basis price_gap structure')
+    metrics=select(report.get('metrics') or {},'return_5m return_15m return_1h return_4h return_24h btc_relative relative_volume turnover_ratio spread_bps depth oi_change rate basis price_gap structure ceiling floor sustained wick range_ratio sampled_move spread_improvement funding_gap confirmation')
     if any(metrics[k] is None for k in CORE):
         blockers.append('Core metrics missing')
     news=[]
@@ -85,9 +87,62 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
         prior=select(previous,'as_of score risk completeness direction')
     packet=dict(schema=1,scan=select(report,'as_of event config version status direction score risk completeness missing support contrary rejected invalidation'),
         market=select(x,'symbol venue kind source received last turnover oi funding interval'),
-        metrics=metrics,technical=frames,previous=prior,
+        metrics=metrics,technical=frames,previous=prior,review=review(metrics,frames),
         hype=select(report.get('hype') or {},'level score available'),
         unverified_headlines=news,unverified_coingecko=asset,identity=reason,
         discussion=select(pulse,'count authors tone opposed concentrated rising prior') if pulse and pulse.get('label')=='$'+x['symbol'][:-4].rstrip('_') else None)
     raw=json.dumps(packet,sort_keys=True,separators=(',',':'),allow_nan=False)
     return dict(data=packet, fingerprint=hashlib.sha256(raw.encode()).hexdigest(),blockers=blockers)
+
+
+def confirmed(points, end):
+    eligible = [p for p in points or [] if isinstance(p,dict)
+                and type(p.get('confirmed_close')) is int
+                and 0 < p['confirmed_close'] <= end and positive(p.get('price'))]
+    return [select(p,'price confirmed_close') for p in
+            sorted(eligible,key=lambda p:p['confirmed_close'])[-2:]]
+
+
+def number(value):
+    try:
+        x=Decimal(str(value))
+        return x if x.is_finite() and abs(x)<Decimal('1e12') else None
+    except InvalidOperation:
+        return None
+
+
+def review(metrics, frames):
+    rows=[]
+    for name in ('5m','1h'):
+        f=frames.get(name)
+        if not f:
+            continue
+        rg=f['regime']
+        trend=f.get('trend') or 'unknown'
+        swings=rg.get('structure') or 'unknown'
+        distance=number(f.get('distance'))
+        detail=f"{name} closed bars · EMA order {trend} · swings {swings}"
+        if distance is not None:
+            detail+=f" · EMA 21 distance {distance:.2f} ATR"
+        if rg.get('conflict') is True:
+            detail+=" · conflicting trend and swings"
+        rows.append(detail)
+    h,q=(number(metrics.get(k)) for k in ('return_1h','return_4h'))
+    if h is not None and q is not None:
+        rows.append(f"Closed returns · 1h {h:+.2f}% · 4h {q:+.2f}%"+
+                    (" · opposite directions across overlapping windows" if h*q<0 else ""))
+    a,b=(number(metrics.get(k)) for k in ('sampled_move','oi_change'))
+    if a is not None and b is not None:
+        rows.append(f"Same quote interval · price {a:+.2f}% · open interest {b:+.2f}%. Position direction is unknown.")
+    high,low=metrics.get('ceiling'),metrics.get('floor')
+    state=metrics.get('structure')
+    rule="No precise range failure test is supported. Reassess on the next completed 5m candle."
+    if ('5m' in frames and state in ('breakout','breakdown') and positive(high)
+            and positive(low) and Decimal(str(high))>Decimal(str(low))):
+        up=state=='breakout'
+        level=high if up else low
+        side='at or below' if up else 'at or above'
+        rule=(f"The {state} fails on a subsequent completed 5m close {side} {level} USDT "
+              f"(prior 20-bar {'high' if up else 'low'}). A wick or live quote alone does not qualify. "
+              "This tests the original range break only.")
+    return dict(observations=rows,rule=rule)

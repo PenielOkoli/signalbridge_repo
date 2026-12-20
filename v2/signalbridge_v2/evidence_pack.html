@@ -27,6 +27,7 @@
       <button type="submit">Generate one research report</button>
     </form>
   {% endif %}
+  {% include "review.html" %}
   <details><summary>Inspect evidence · {{ packet.fingerprint[:12] }}</summary>
     <p>Reconstructed from retained records. Ticker matches may refer to another asset. Times below are Unix milliseconds. Missing values are unknown.</p>
     <pre class="evidence-json">{{ e|tojson(indent=2) }}</pre>

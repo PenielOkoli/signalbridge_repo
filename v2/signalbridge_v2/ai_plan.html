@@ -13,6 +13,7 @@
       {% if r.tokens %}<p>{{ r.tokens[0] }} input · {{ r.tokens[1] }} output tokens · Estimated ${{ r.cost }}</p>{% endif %}
       {% if r.sections %}
         <p>Historical AI interpretation. Check each reference against the saved data. No outcome data or external search.</p>
+        {% set e=r.evidence %}{% include "review.html" %}
         {% for section in r.sections %}
           <h3>{{ section.title }}</h3><p>{{ section.text }}</p>
           <small>Evidence · {{ section.refs|join(', ') }}</small>
