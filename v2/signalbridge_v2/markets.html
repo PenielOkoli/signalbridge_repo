@@ -14,7 +14,7 @@
 {% macro symbol(row) %}
   {% if row.active %}{{ action(row,'history',row.pair,'1h','pair') }}
   {% else %}<a href="/instrument?id={{ row.id }}">{{ row.pair }}</a>{% endif %}
-  <small>{{ row.venue }} · {{ row.kind }}{% if not row.active %} · inactive{% endif %}</small>
+  <small>{{ row.venue }} · {{ row.kind }} · {{ row.asset_class|default("Unverified") }}{% if not row.active %} · inactive{% endif %}</small>
 {% endmacro %}
 {% macro state(row) %}
   <span class="pill {{ row.state }}">{{ row.state }}</span>
@@ -97,6 +97,7 @@
   {% else %}
     <section class="card">
       <form class="filters" method="get" action="/{{ view }}">
+        <label>Asset class<select name="asset"><option value="">All classes</option>{% for group in groups|default([]) %}<option {% if asset==group %}selected{% endif %}>{{ group }}</option>{% endfor %}</select></label>
         <label class="grow">Search<input name="q" placeholder="Symbol or pair" value="{{ q }}" maxlength="40"></label>
         {% if view!='comparison' %}<label>Exchange<select name="venue">{% for v in ('','Bybit','MEXC') %}<option value="{{ v }}" {% if v==venue %}selected{% endif %}>{{ v or 'Both' }}</option>{% endfor %}</select></label>{% endif %}
         <label>Market<select name="kind">{% for k in ('perp','spot','') %}<option value="{{ k }}" {% if k==kind %}selected{% endif %}>{{ {'perp':'Perpetual','spot':'Spot','':'All'}[k] }}</option>{% endfor %}</select></label>

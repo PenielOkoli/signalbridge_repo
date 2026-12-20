@@ -203,7 +203,7 @@
     {% if 'ready_5m' in summary %}
     <p>Last scan · {{ summary.seconds_after_close }}s after close · {{ summary.ready_5m }}/{{ summary.shortlisted }} complete 5m windows
     · {{ summary.latest_missing }} missing latest close · {{ summary.pending }} pending reassessment</p>
-    <p>Excluded from discovery by Bybit perpetual symbol list · {% for k,n in summary.excluded.items() %}{{ k }} {{ n }} {{ '· ' if not loop.last }}{% endfor %}. Other symbols may be unclassified.</p>
+    <p>Excluded by exchange and symbol rules · {% for k,n in summary.excluded.items() %}{{ k }} {{ n }} {{ '· ' if not loop.last }}{% endfor %}. Other symbols may be unclassified.</p>
     {% endif %}
     <details><summary>Mean completeness across recent scans</summary>
     {% for run in trend %}<p>{{ when(run.completed) }} · {{ run.completeness ~ '%' if run.completeness is not none else '—' }} · {{ run.warming }} warming up
@@ -213,12 +213,14 @@
     <p>Fresh coverage · {% if summary.inactive is defined %}Active catalog only · {% endif %} {% for name,c in summary.coverage.items() %}{{ name }} {{ c[0] }}/{{ c[1] }}{{ ' · ' if not loop.last }}{% else %}No local quotes yet{% endfor %}</p>
   </section>
   <nav class="subnav" aria-label="Discovery views">
-    {% for key,label in tabs.items() %}<a href="/discovery?tab={{ key }}" {% if key==tab %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+    {% for key,label in tabs.items() %}<a href="/discovery?tab={{ key }}&amp;asset={{ asset|default("Crypto") }}" {% if key==tab %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
   </nav>
   <section class="card">
+    <p>Crypto uses the reviewed symbol list. Unverified candidates remain available for inspection. <a href="/markets">Browse all asset classes</a></p>
     <form class="filters" action="/discovery" method="get">
       <input type="hidden" name="tab" value="{{ tab }}">
       <label class="grow">Symbol<input name="q" value="{{ q }}" maxlength="40" placeholder="BTC"></label>
+      <label>Asset class<select name="asset">{% for group in ('Crypto','Unverified','All') %}<option {% if asset|default('Crypto')==group %}selected{% endif %}>{{ group }}</option>{% endfor %}</select></label>
       <label>Venue<select name="venue">{% for v in ('','Bybit','MEXC') %}<option value="{{ v }}" {% if v==venue %}selected{% endif %}>{{ v or 'Both' }}</option>{% endfor %}</select></label>
       <label>Product<select name="kind">{% for k in ('','perp','spot') %}<option value="{{ k }}" {% if k==kind %}selected{% endif %}>{{ k or 'All' }}</option>{% endfor %}</select></label>
       <label>Rank by<select name="sort">{% for k,label in sorts.items() %}<option value="{{ k }}" {% if k==sort %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
@@ -231,7 +233,7 @@
       <div class="scroll" tabindex="0"><table class="prices">
         <thead><tr><th>Market</th><th>State</th><th>Direction</th><th>Interest /100</th><th>Risk /100</th>{% if tab=="hype" %}<th>Hype /100</th>{% endif %}<th>Coverage</th><th>Observed</th></tr></thead>
         <tbody>{% for r in rows %}
-          <tr><td><a href="{{ link(uid=r.uid) }}"><b>{{ r.symbol }}</b></a><small>{{ r.venue }} · {{ r.kind }}</small></td>
+          <tr><td><a href="{{ link(uid=r.uid) }}"><b>{{ r.symbol }}</b></a><small>{{ r.venue }} · {{ r.kind }}{% if classify is defined %} · {{ classify(r.venue,r.kind,r.symbol) }}{% endif %}</small></td>
           <td>{{ r.state }}</td><td>{{ r.direction or '—' }}</td><td>{{ fmt(r.interest|string,1,2) if r.interest is not none else '—' }}</td>
           <td class="{{ 'loss' if r.risk and r.risk>=65 }}">{{ r.risk if r.risk is not none else '—' }}</td>
           {% if tab=="hype" %}<td class="loss">{{ r.hype }}</td>{% endif %}

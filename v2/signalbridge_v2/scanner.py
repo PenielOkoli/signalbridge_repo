@@ -172,20 +172,15 @@ def shortlist(items,now,limit,retained=(),background=None):
     return picked
 
 
-# Conservative, venue-specific exclusions for the observed non-crypto contracts.
-# Keep these in Markets. Unknown symbols remain unclassified.
-REVIEW = {
-    "ETF": {"IVV","XLF","NVDL","AMDL","CLOU"},
-    "Equity": {"NVO","NOW","ORCL","PG","NVDA"},
-    "Commodity": {"NATGAS"},
-}
+from .asset_class import TRAD as REVIEW, category
 
 
 def excluded_group(x):
+    group=category(x)
+    if group in REVIEW:
+        return group
     if x["venue"]=="Bybit" and x["kind"]=="perp":
-        for group,bases in REVIEW.items():
-            if x["base"] in bases:
-                return group
+        return next((g for g,names in REVIEW.items() if x.get("base") in names),None)
 
 
 def wait_for_quotes(market,stop):
@@ -358,7 +353,7 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
                 db.execute("UPDATE events SET status='Expired',expires=? WHERE uid=?",(now,uid))
         counts = dict(scanned=len(items),eligible=sum(not x["limits"] for x in valid),
                       shortlisted=len(picked),warming=0,active=0,high=0,invalid=sum(bool(x["invalid"]) for x in items.values()),
-                      excluded={g:list(excluded.values()).count(g) for g in REVIEW},
+                      excluded={g:list(excluded.values()).count(g) for g in REVIEW if g in ("ETF","Equity","Commodity") or g in excluded.values()},
                       pending=0,latest_missing=0,ready_5m=0,recovered=0)
         inactive = sum(not x["active"] for x in items.values())
         counts.update(inactive=inactive,active_invalid=counts["invalid"]-inactive,

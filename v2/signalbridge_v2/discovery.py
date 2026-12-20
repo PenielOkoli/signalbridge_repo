@@ -73,6 +73,9 @@ def features(bars, edge):
         past = [col(i,k) for i in range(1,21)]
         complete = col(0,k) is not None and None not in past
         m[key] = ratio(col(0,k),median(past)) if complete else None
+        prefix="volume" if k=="v" else "turnover"
+        m[prefix+"_5m"]=col(0,k)
+        m[prefix+"_median20"]=median(past) if complete else None
         if k=="v":
             m["percentile"] = sum(x<col(0,k) for x in past)*5 if complete else None
             m["acceleration"] = ratio(col(0,k),col(1,k))

@@ -144,6 +144,8 @@ def comparison(items):
                                       not x[2],-Decimal(x[0]["turnover"] or 0)))
 
 
+from .asset_class import category, GROUPS
+
 def context(view, params):
     if view=="social":
         from .social_store import context as social_context
@@ -192,6 +194,13 @@ def context(view, params):
     items = [i for i in items if (not venue or i["venue"]==venue) and (not kind or i["kind"]==kind)
              and (view!="watchlist" or i["watched"]) and (i["active"] or view in ("watchlist","quality"))
              and (q.upper().replace("_","").replace("/","") in (i["base"]+i["quote"]).upper())]
+    asset=params.get("asset","")
+    if asset and asset not in GROUPS:
+        raise ValueError
+    for item in items:
+        item['asset_class']=category(item)
+    if asset:
+        items=[i for i in items if i['asset_class']==asset]
     key = "native_pct" if sort=="losers" else sort
     ascending = params.get("dir","asc" if sort in ("losers","pair") else "desc")=="asc"
     if view=="comparison":
@@ -208,10 +217,10 @@ def context(view, params):
     total = len(items)
     page = min(identifier(params.get("page","1")),max(1,(total+29)//30))
     def link(**options):
-        values=dict(q=q,kind=kind,venue=venue,sort=sort,dir="asc" if ascending else "desc")
+        values=dict(asset=asset,q=q,kind=kind,venue=venue,sort=sort,dir="asc" if ascending else "desc")
         if "sort" in options:
             values["dir"] = "asc" if options["sort"]==sort and not ascending else "desc"
         values.update(options)
         return "/"+view+"?"+urlencode(values)
     return dict(result,items=items[30*(page-1):30*page],total=total,page=page,link=link,
-                q=q,kind=kind,venue=venue,sort=sort,sorts=SORTS)
+                asset=asset,groups=GROUPS,q=q,kind=kind,venue=venue,sort=sort,sorts=SORTS)

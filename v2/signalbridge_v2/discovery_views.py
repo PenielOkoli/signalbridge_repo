@@ -47,7 +47,12 @@ CURRENT = """ FROM events JOIN instruments USING(id)
 ACTIVE_SQL = "status IN (?,?,?)"
 
 
+from .asset_class import classify
+
 def context(params,now):
+    asset=params.get("asset","Crypto")
+    if asset not in ("Crypto","Unverified","All"):
+        raise ValueError
     tab = params.get("tab","all")
     history = tab=="history"
     sort = params.get("sort","hype" if tab=="hype" else "time" if history else "score")
@@ -61,11 +66,11 @@ def context(params,now):
             or (uid and not re.fullmatch("[0-9a-f]{32}",uid))):
         raise ValueError
     def link(**extra):
-        values = dict(q=q,tab=tab,venue=venue,kind=kind,sort=sort,page=page)
+        values = dict(asset=asset,q=q,tab=tab,venue=venue,kind=kind,sort=sort,page=page)
         values.update(extra)
         return "/discovery?"+urlencode(values)
 
-    ctx = dict(summary=None,tabs=TABS,tab=tab,sort=sort,sorts=dict(SORTS,hype="Hype flags") if tab=="hype" else SORTS,kind=kind,venue=venue,
+    ctx = dict(asset=asset,classify=classify,summary=None,tabs=TABS,tab=tab,sort=sort,sorts=dict(SORTS,hype="Hype flags") if tab=="hype" else SORTS,kind=kind,venue=venue,
                q=q,now=now,history=history,link=link,page=int(page),labels=METRICS,detail=None)
     with Research.reader() as db:
         if db is None:
@@ -80,6 +85,10 @@ def context(params,now):
         live_args = [now,now-75000]
         filters = ""
         values = []
+        if asset!="All":
+            db.create_function("sb_group",3,classify,deterministic=True)
+            filters=" AND sb_group(venue,kind,symbol)=?"
+            values.append(asset)
         for field,value in (("kind",kind),("venue",venue)):
             if value:
                 filters += " AND "+field+"=?"

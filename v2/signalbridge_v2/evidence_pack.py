@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation
 
 from . import fundamentals as fund
 from .research import ACTIVE
+from .asset_class import category
 from .telemetry import CORE
 
 DAY = 86400000
@@ -48,6 +49,9 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
     at = report['as_of']
     x = report['instrument']
     blockers = []
+    group=category(x)
+    if group!='Crypto':
+        blockers.append(group+' · outside reviewed crypto list')
     if history:
         blockers.append('Historical observation')
     if report.get('status') not in ACTIVE:
@@ -70,7 +74,7 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
                 frames[name]['regime'][side]=confirmed((frame.get('regime') or {}).get(side),frame['end'])
     if report.get('pending') or report.get('rejected'):
         blockers.append('Pending or rejected assessment')
-    metrics=select(report.get('metrics') or {},'return_5m return_15m return_1h return_4h return_24h btc_relative relative_volume turnover_ratio spread_bps depth oi_change rate basis price_gap structure ceiling floor sustained wick range_ratio sampled_move spread_improvement funding_gap confirmation')
+    metrics=select(report.get('metrics') or {},'return_5m return_15m return_1h return_4h return_24h btc_relative relative_volume turnover_ratio spread_bps depth oi_change rate basis price_gap structure ceiling floor sustained wick range_ratio sampled_move spread_improvement funding_gap confirmation volume_5m volume_median20 turnover_5m turnover_median20')
     if any(metrics[k] is None for k in CORE):
         blockers.append('Core metrics missing')
     news=[]
@@ -80,12 +84,16 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
             news.append(dict(select(h,'source published seen'),title=h['title'][:240]))
         if len(news)==5:
             break
-    reason,asset=candidate(x['symbol'],at,root)
+    reason,asset=candidate(x['symbol'],at,root) if group=='Crypto' else ('Crypto lookup skipped',None)
+    if group!='Crypto':
+        metrics['btc_relative']=None
+        news=[]
+        pulse=None
     prior=None
     if previous and previous.get('as_of',at)<at and all(
         previous.get('instrument',{}).get(k)==x[k] for k in ('symbol','kind','venue')):
         prior=select(previous,'as_of score risk completeness direction')
-    packet=dict(schema=1,scan=select(report,'as_of event config version status direction score risk completeness missing support contrary rejected invalidation'),
+    packet=dict(schema=1,asset_class=group,scan=select(report,'as_of event config version status direction score risk completeness missing support contrary rejected invalidation'),
         market=select(x,'symbol venue kind source received last turnover oi funding interval'),
         metrics=metrics,technical=frames,previous=prior,review=review(metrics,frames),
         hype=select(report.get('hype') or {},'level score available'),
@@ -134,6 +142,12 @@ def review(metrics, frames):
     a,b=(number(metrics.get(k)) for k in ('sampled_move','oi_change'))
     if a is not None and b is not None:
         rows.append(f"Same quote interval · price {a:+.2f}% · open interest {b:+.2f}%. Position direction is unknown.")
+    rv=number(metrics.get('relative_volume'))
+    move=number(metrics.get('return_5m'))
+    if rv is not None and rv>=10 and move is not None and abs(move)<=Decimal('0.25'):
+        rows.append("Volume anomaly · at least 10× median with a 5m move within ±0.25%. Check the baseline and turnover before inferring participation.")
+    if a is not None and b is not None and b<=-3 and a>0:
+        rows.append("Rising sampled price with falling open interest is compatible with position closures. Short covering is unconfirmed.")
     high,low=metrics.get('ceiling'),metrics.get('floor')
     state=metrics.get('structure')
     rule="No precise range failure test is supported. Reassess on the next completed 5m candle."
