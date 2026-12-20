@@ -86,6 +86,15 @@
     draw();
   }
   chart();
+  let loaded=performance.now();
+  function freshness(){
+    const node=document.querySelector("[data-valid-ms]");
+    if (!node) return;
+    const left=Math.floor((Number(node.dataset.validMs)-performance.now()+loaded)/1000);
+    node.textContent=left>0 ? "About "+left+"s left · A new scan requires fresh approval." : "Expired · Waiting for fresh evidence";
+    if(left<=0){node.closest("form").querySelector("button").disabled=true;}
+  }
+  freshness(); setInterval(freshness,500);
   let busy=false, dirty=false;
   document.addEventListener("input",e=>{ if(e.target.closest(".filters")) dirty=true; });
   setInterval(async () => {
@@ -116,6 +125,7 @@
       const expanded=new Set([...old.querySelectorAll("details[data-feed][open]")].map(el=>el.dataset.feed));
       next.querySelectorAll("details[data-feed]").forEach(el=>{el.open=expanded.has(el.dataset.feed);});
       old.replaceWith(next);
+      loaded=performance.now(); freshness();
       next.querySelector(".scroll")?.scrollTo(left,top);
       chart();
       if (focus>=0) next.querySelectorAll("button,a,canvas")[focus]?.focus({preventScroll:true});

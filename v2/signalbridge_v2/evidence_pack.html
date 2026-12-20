@@ -18,11 +18,12 @@
   </div>
   {% if not packet.blockers and manual_ready|default(false) and e.scan.event %}
     <form action="/manual-report" method="post" class="stack">
+      <p data-valid-ms="{{ [expires-now,e.market.source+75000-now]|min }}">Checking remaining time…</p>
       {{ token() }}
       <input type="hidden" name="uid" value="{{ e.scan.event }}">
       <input type="hidden" name="fingerprint" value="{{ packet.fingerprint }}">
       <p>One GPT-6 Luna report · estimated below $0.003. Sends this public evidence packet, including retained headline text, to OpenAI. Reports are saved on this server. No trading or recurring requests.</p>
-      <label><input type="checkbox" name="consent" value="once" required> I approve this single paid request.</label>
+      <label class="report-consent"><input type="checkbox" name="consent" value="once" required> I approve this single paid request.</label>
       <button type="submit">Generate one research report</button>
     </form>
   {% endif %}

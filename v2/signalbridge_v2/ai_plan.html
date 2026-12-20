@@ -1,9 +1,11 @@
 {% if reports is defined %}
 <section class="card" id="manual">
   <div class="title"><h2>Manual research</h2><a href="/discovery?tab=active">Active discoveries</a></div>
+  {% if manual_message is defined %}<p role="status" class="message">{{ manual_message }}</p>{% endif %}
+  <form method="post" action="/manual-check">{{ token() }}<button type="submit">Check inbox access · Free</button></form>
   <p>{{ "Available · one approval per report" if manual_ready else "Paused or worker unavailable" }} · No automatic requests</p>
   <p>Up to 5 attempts per WAT day · $0.10 pilot allocation across this ledger. Reload to update.</p>
-  {% if queued %}<p role="status">Request pending. <a href="/ai">Check result</a></p>{% endif %}
+  {% if queued %}<p id="report-pending" role="status">Request pending. <a href="/ai">Check result</a></p>{% endif %}
   {% for r in reports %}
     <details {% if loop.first %}open{% endif %}>
       <summary>{{ r.market }} · {{ r.status }} · {{ local_time(r.time) }}</summary>

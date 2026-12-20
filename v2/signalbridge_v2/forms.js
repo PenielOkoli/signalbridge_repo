@@ -71,3 +71,19 @@ window.addEventListener("pageshow", () => {
   window.addEventListener("online", check);
   setInterval(check, 4000);
 })();
+
+if (document.getElementById("report-pending")) {
+  let attempts=0;
+  const poll=setInterval(async ()=>{
+    if(document.hidden || ++attempts>30) return;
+    try {
+      const res=await fetch("/ai?poll=1",{mode:"same-origin",cache:"no-store",redirect:"error"});
+      if (!res.ok) return;
+      const page=new DOMParser().parseFromString(await res.text(),"text/html");
+      if(page.querySelector("#manual") && !page.querySelector("#report-pending")){
+        clearInterval(poll);
+        location.reload();
+      }
+    } catch { /* Keep the manual refresh link available. */ }
+  },4000);
+}

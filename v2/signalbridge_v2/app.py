@@ -25,7 +25,7 @@ SESSION = "sbv2_session"
 GUEST = "sbv2_guest"
 AUTH = {"setup", "login", "recover"}
 PAGES = {"ai", "", "status", "security", "settings", "activity", "backups", *market_views.VIEWS}
-ACTIONS = {"manual-report", "logout", "sessions/revoke", "settings", "backups", "market-action"}
+ACTIONS = {"manual-check", "manual-report", "logout", "sessions/revoke", "settings", "backups", "market-action"}
 LIMIT = 8192
 
 
@@ -139,7 +139,12 @@ def create_app() -> FastAPI:
                     context.update(reports=manual_report.recent(),queued=manual_report.pending(),
                                    manual_ready=manual_report.ready())
                     try:
-                        context["plan"] = forecast(request.query_params.multi_items())
+                        params = request.query_params.multi_items()
+                        if params==[("poll","1")]: params=[]
+                        if len(params)==1 and params[0][0]=="manual" and params[0][1] in manual_report.MESSAGES:
+                            context["manual_message"]=manual_report.MESSAGES[params[0][1]]
+                            params=[]
+                        context["plan"] = forecast(params)
                     except ValueError:
                         return Response("Invalid forecast. Return to /ai.", status_code=422)
                 elif view in market_views.VIEWS:
@@ -205,12 +210,28 @@ def create_app() -> FastAPI:
                 cookie(response, GUEST, "", 0)
                 return response
 
-            if route == "manual-report":
+            if route in {"manual-report","manual-check"}:
+                result="checked"
                 try:
-                    manual_report.submit(form,market_views.context)
-                except (ValueError, OSError):
-                    return Response("Request declined. Check AI research for pending work or refresh Discovery and review the latest evidence.",status_code=409)
-                return RedirectResponse("/ai#manual",303)
+                    if route=="manual-check":
+                        if form:
+                            raise manual_report.Declined("form")
+                        manual_report.publish()
+                    else:
+                        manual_report.submit(form,market_views.context)
+                        return RedirectResponse("/ai#manual",303)
+                except manual_report.Declined as exc:
+                    result=str(exc)
+                except FileExistsError:
+                    result="busy"
+                except OSError as exc:
+                    result="storage"
+                    audit(db, "Request rejected")
+                    import logging
+                    logging.getLogger(__name__).warning("Research inbox error %s",exc.errno)
+                except ValueError:
+                    result="changed"
+                return RedirectResponse("/ai?manual="+result+"#manual",303)
 
             if route == "market-action":
                 try:

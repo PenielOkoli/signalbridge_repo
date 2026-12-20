@@ -44,3 +44,24 @@ class Queue(unittest.TestCase):
             with patch.dict(self.page['packet'],change):
                 self.assertRaises(ValueError,self.send)
         self.assertFalse(m.pending())
+
+    def test_free_probe_never_publishes_request(self):
+        m.publish()
+        self.assertEqual(list(m.INBOX.iterdir()),[])
+        self.send()
+        old=(m.INBOX/'request.json').read_bytes()
+        m.publish()
+        self.assertEqual((m.INBOX/'request.json').read_bytes(),old)
+
+    def test_expiry_reason(self):
+        self.page['expires']=1
+        self.assertRaisesRegex(m.Declined,'expired',self.send)
+
+    def test_changed_reason(self):
+        self.form['fingerprint']='0'*64
+        self.assertRaisesRegex(m.Declined,'changed',self.send)
+
+    def test_readonly_probe(self):
+        with patch.object(m.os,'link',side_effect=PermissionError):
+            self.assertRaises(PermissionError,m.publish)
+        self.assertFalse(m.pending())
