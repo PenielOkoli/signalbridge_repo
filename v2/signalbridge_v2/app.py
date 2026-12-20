@@ -191,10 +191,13 @@ def create_app() -> FastAPI:
                 audit(db, "Request rejected")
                 return Response("Invalid form. Refresh and retry.", status_code=400)
             supplied = form.pop("csrf", "")
-            if (not server or host not in {f"127.0.0.1:{server[1]}", f"localhost:{server[1]}"}
-                    or request.headers.getlist("origin") != ["http://" + host]
-                    or not hmac.compare_digest(supplied.encode(), csrf.encode())):
+            trusted_origin = (server and host in {f"127.0.0.1:{server[1]}", f"localhost:{server[1]}"}
+                              and request.headers.getlist("origin") == ["http://" + host])
+            if not trusted_origin or not hmac.compare_digest(supplied.encode(), csrf.encode()):
                 audit(db, "CSRF rejected")
+                if trusted_origin and route == "login" and registered and not active:
+                    return page("This sign-in form expired or changed. A fresh form is ready. "
+                                "Enter your password again. If this repeats, check that site cookies are enabled.", 403)
                 return HTMLResponse('<p>Form expired or invalid. <a href="/">Reload and try again</a>.</p>', 403)
 
             if route in AUTH:
