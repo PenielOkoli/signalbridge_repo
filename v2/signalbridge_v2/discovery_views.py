@@ -10,7 +10,7 @@ from .research import Research, ACTIVE, STEP
 
 TABS = {"all":"Shortlist","active":"Active","pending":"Pending close","emerging":"Emerging","bullish":"Bullish",
         "bearish":"Bearish","volume":"Unusual volume","position":"Positioning",
-        "breaks":"Range breaks","hype":"Hype watch","risk":"Risk warnings","rejected":"Rejected","history":"History"}
+        "breaks":"Range breaks","hype":"Hype watch","risk":"Risk warnings","rejected":"Rejected","day":"Last 24h","history":"History"}
 SORTS = {"score":"Interest","risk":"Risk","coverage":"Completeness","time":"Most recent"}
 METRICS = {
     "return_5m":"5m change (%)","return_15m":"15m change (%)","return_1h":"1h change (%)",
@@ -54,7 +54,7 @@ def context(params,now):
     if asset not in ("Crypto","Unverified","All"):
         raise ValueError
     tab = params.get("tab","all")
-    history = tab=="history"
+    history = tab in ("history","day")
     sort = params.get("sort","hype" if tab=="hype" else "time" if history else "score")
     q = params.get("q","").strip().upper()
     venue,kind = params.get("venue",""),params.get("kind","")
@@ -85,9 +85,10 @@ def context(params,now):
         live_args = [now,now-75000]
         filters = ""
         values = []
+        db.create_function("sb_group",3,classify,deterministic=True)
+        group="coalesce(json_extract(report,'$.classification'),sb_group(venue,kind,symbol))"
         if asset!="All":
-            db.create_function("sb_group",3,classify,deterministic=True)
-            filters=" AND sb_group(venue,kind,symbol)=?"
+            filters=" AND "+group+"=?"
             values.append(asset)
         for field,value in (("kind",kind),("venue",venue)):
             if value:
@@ -107,6 +108,11 @@ def context(params,now):
         ctx["trend"] = [json.loads(r[0]) for r in db.execute(
             "SELECT summary FROM runs ORDER BY t DESC LIMIT 5")][::-1]
         ctx.update(summary=summary,late=now-summary["completed"]>summary.get("interval",60)*2000+15000)
+        if not uid:
+            ctx['fresh_total']=db.execute("SELECT count(*)"+CURRENT+" AND "+ACTIVE_SQL,[*live_args,*ACTIVE]).fetchone()[0]
+            ctx['fresh_crypto']=db.execute("SELECT count(*)"+CURRENT+" AND "+ACTIVE_SQL+" AND "+group+"='Crypto'",[*live_args,*ACTIVE]).fetchone()[0]
+            ctx['daily']=db.execute("""SELECT count(distinct event),max(t) FROM snapshots
+                WHERE cohort='discovery' AND t BETWEEN ? AND ?""",(now-86400000,now)).fetchone()
         if uid:
             row = db.execute("SELECT body FROM snapshots WHERE uid=?" if history else
                              "SELECT report,expires FROM events WHERE uid=?",(uid,)).fetchone()
@@ -126,14 +132,21 @@ def context(params,now):
         if history:
             # Keep archived bodies out of the listing. Fetch full evidence only for a selected point.
             sql = """SELECT uid,t AS moment,cohort AS state,symbol,kind,venue,
+                   coalesce(json_extract(body,'$.classification'),sb_group(venue,kind,symbol)) AS class_label,
                    json_extract(body,'$.direction') AS direction,
                    CAST(json_extract(body,'$.score') AS REAL) AS interest,
                    json_extract(body,'$.risk') AS risk,json_extract(body,'$.completeness') AS coverage
                    FROM snapshots JOIN instruments USING(id) WHERE 1"""
         else:
             sql = """SELECT uid,latest AS moment,status AS state,symbol,kind,venue,direction,
+                   coalesce(json_extract(report,'$.classification'),sb_group(venue,kind,symbol)) AS class_label,
                    score/100.0 AS interest,risk,json_extract(report,'$.hype.score') AS hype,json_extract(report,'$.completeness') AS coverage
                    """ + CURRENT
+        if history:
+            filters=filters.replace("json_extract(report,", "json_extract(body,")
+            if tab=="day":
+                filters+=""" AND snapshots.rowid IN (SELECT rid FROM (SELECT rowid AS rid, row_number() OVER (PARTITION BY event ORDER BY t DESC,rowid DESC) AS rn FROM snapshots WHERE cohort='discovery' AND t BETWEEN ? AND ?) WHERE rn=1)"""
+                values.extend([now-86400000,now])
         sql += filters
         args = values if history else [*live_args,*values]
         criteria = {

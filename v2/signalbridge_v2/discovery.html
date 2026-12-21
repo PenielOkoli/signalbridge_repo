@@ -11,6 +11,7 @@
   <a href="{{ link() }}">← Back to {{ tabs[tab] }}</a>
   <section class="card">
     <div class="eyebrow">{{ x.venue }} · {{ x.kind }} · {{ when(detail.as_of) }}</div>
+    {% if packet is defined %}<p>Discovery classification · {{ packet.data.asset_class }} · {% if x.get('corroboration') %}Two fresh spot listings within 3% and one cached CoinGecko match. Token identity remains unverified.{% elif packet.data.asset_class=='Crypto' %}Reviewed market symbol{% else %}Outside the reviewed list or insufficient matching evidence. Paid research unavailable.{% endif %}</p>{% endif %}
     <div class="title"><h2>{{ x.symbol }} · {{ detail.get('status','Baseline sample') }}</h2>
       <b>{{ detail.get('direction','')|capitalize }} · {{ fmt(x.last) }} USDT</b></div>
     <p>{{ 'Frozen observation' if history else 'Last assessment' }} · Scanner {{ detail.version }} · {{ detail.config }}</p>
@@ -185,6 +186,14 @@
     {% endif %}
     {% if summary.phase is defined %}{% include "reliability.html" %}{% endif %}
     <p>Last scan {{ when(summary.completed) }} · {{ summary.duration_ms }} ms · v{{ summary.version }} · {{ summary.config }}</p>
+    {% if daily is defined %}
+    <div class="card">
+      <h3>Active now · {{ fresh_crypto }} crypto of {{ fresh_total }} across all markets</h3>
+      <p>{{ summary.active }} shown · {{ fresh_total-summary.active }} hidden by your filters · <a href="/discovery?tab=active&amp;asset=All">Show all active</a> · <a href="/discovery?tab=active&amp;asset=Unverified">Review unverified</a></p>
+      <p>Last 24 hours across all markets · <a href="/discovery?tab=day&amp;asset=All">{{ daily[0] }} distinct discovery events</a> · Latest saved update {{ when(daily[1]) }}</p>
+      {% if summary.crypto_slots is defined %}<p>Crypto on last shortlist · {{ summary.crypto_slots }}/{{ summary.shortlisted }}</p>{% endif %}
+    </div>
+    {% endif %}
     <p>Active discoveries uses the current filters and excludes expired assessments and quotes older than 75 seconds. Last scan across all markets · {{ summary.scan_active }} active. Other counts describe that scan.</p>
     <div class="feed-grid">
     {% for key,label in [('scanned','Instruments scanned'),('eligible','Eligible'),('shortlisted','Shortlisted'),('warming','Warming up'),('active','Active discoveries'),('high','High risk'),('active_invalid','Active feed issues') if 'inactive' in summary else ('invalid','Unavailable / invalid'),('completeness','Mean completeness')] %}
@@ -216,7 +225,7 @@
     {% for key,label in tabs.items() %}<a href="/discovery?tab={{ key }}&amp;asset={{ asset|default("Crypto") }}" {% if key==tab %}aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
   </nav>
   <section class="card">
-    <p>Crypto uses the reviewed symbol list. Unverified candidates remain available for inspection. <a href="/markets">Browse all asset classes</a></p>
+    <p>Crypto includes reviewed pairs and automatic matches from two fresh spot markets plus a unique cached CoinGecko ticker. Markets displays the static classification. <a href="/markets">Browse all asset classes</a></p>
     <form class="filters" action="/discovery" method="get">
       <input type="hidden" name="tab" value="{{ tab }}">
       <label class="grow">Symbol<input name="q" value="{{ q }}" maxlength="40" placeholder="BTC"></label>
@@ -227,13 +236,14 @@
       <button>Apply</button>
     </form>
     <p>{{ 'Immutable observations and outcome tracking.' if history else 'Select a symbol for evidence. Only Active lists qualifying observations. Stale quotes are hidden.' }}</p>
+    {% if tab=="day" %}<p>Saved discovery updates in the past 24 hours. One event can have multiple updates. Historical observations are read-only.</p>{% endif %}
     {% if tab=="hype" %}<p>Current assessments with warning points. Select a symbol for evidence. Missing checks can lower the total. These flags do not establish manipulation.</p>{% endif %}
     {% if tab=='emerging' %}<p>This includes early local observations, recent listings and smaller trading markets. Market capitalization is unknown.</p>{% endif %}
     {% if rows %}
       <div class="scroll" tabindex="0"><table class="prices">
         <thead><tr><th>Market</th><th>State</th><th>Direction</th><th>Interest /100</th><th>Risk /100</th>{% if tab=="hype" %}<th>Hype /100</th>{% endif %}<th>Coverage</th><th>Observed</th></tr></thead>
         <tbody>{% for r in rows %}
-          <tr><td><a href="{{ link(uid=r.uid) }}"><b>{{ r.symbol }}</b></a><small>{{ r.venue }} · {{ r.kind }}{% if classify is defined %} · {{ classify(r.venue,r.kind,r.symbol) }}{% endif %}</small></td>
+          <tr><td><a href="{{ link(uid=r.uid) }}"><b>{{ r.symbol }}</b></a><small>{{ r.venue }} · {{ r.kind }}{% if classify is defined %} · {{ r.class_label }}{% endif %}</small></td>
           <td>{{ r.state }}</td><td>{{ r.direction or '—' }}</td><td>{{ fmt(r.interest|string,1,2) if r.interest is not none else '—' }}</td>
           <td class="{{ 'loss' if r.risk and r.risk>=65 }}">{{ r.risk if r.risk is not none else '—' }}</td>
           {% if tab=="hype" %}<td class="loss">{{ r.hype }}</td>{% endif %}

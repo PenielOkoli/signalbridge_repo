@@ -144,6 +144,10 @@ def shortlist(items,now,limit,retained=(),background=None):
         take((x for x in queue if x["base"]=="BTC"),4)
     if limit>=40:
         take((x for x in queue if x["base"] in ("ETH","SOL") and x["kind"]=="perp"),4)
+    if limit>=40:
+        # Reserve half the available capacity including the core. Unused places flow back.
+        take((x for x in queue if x.get("classification")=="Crypto" and not x["limits"]),
+             max(0,limit//2-len(picked)))
     slots = max(1,limit//5)
     # Rotate outside the leading ranks to prevent exploration duplicating the core.
     pool = sorted(queue[limit-slots:],key=lambda x:(not x["emerging"],x["id"]))
@@ -293,13 +297,15 @@ def reference(x):
     if x:
         return {k:x.get(k) for k in ("id","symbol","venue","kind","source","received","last",
                 "turnover","bps","oi","funding","interval","multiplier","listed","seen",
-                "depth_at","depth_source","schedule_at","prior","refs")}
+                "depth_at","depth_source","schedule_at","prior","refs","corroboration")}
 
 
 def scan(market,research,p=ds.Policy(),now=None,interval=60):
     start = time.perf_counter()
     now = clock() if now is None else now
     items = universe(market,now,p)
+    from .listing_support import tag
+    tag(list(items.values()),now,research.root.parent/".fundamentals")
     excluded = {i:g for i,x in items.items() if (g:=excluded_group(x))}
     valid = [x for i,x in items.items() if not x["invalid"] and i not in excluded]
     with research.db() as db:
@@ -351,7 +357,7 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
             x = by_rid.get(rid)
             if not x or x["invalid"] or x["id"] in excluded or (x["limits"] and x["id"] not in picked):
                 db.execute("UPDATE events SET status='Expired',expires=? WHERE uid=?",(now,uid))
-        counts = dict(scanned=len(items),eligible=sum(not x["limits"] for x in valid),
+        counts = dict(crypto_slots=sum(x["classification"]=="Crypto" for x in picked.values()),scanned=len(items),eligible=sum(not x["limits"] for x in valid),
                       shortlisted=len(picked),warming=0,active=0,high=0,invalid=sum(bool(x["invalid"]) for x in items.values()),
                       excluded={g:list(excluded.values()).count(g) for g in REVIEW if g in ("ETF","Equity","Commodity") or g in excluded.values()},
                       pending=0,latest_missing=0,ready_5m=0,recovered=0)
@@ -378,7 +384,7 @@ def scan(market,research,p=ds.Policy(),now=None,interval=60):
             btc = match(x,btc=True)
             spot = match(x,spot=True) if x["kind"]=="perp" else None
             report = ds.evaluate(x,now,p,other,spot,btc)
-            report.update(early=x["emerging"],instrument=reference(x),peer=reference(other),spot=reference(spot),
+            report.update(classification=x["classification"],early=x["emerging"],instrument=reference(x),peer=reference(other),spot=reference(spot),
                           btc=reference(btc),policy=asdict(p))
             report["technical"] = context[x["id"]]
             report["evidence"] = telemetry.evidence(report)

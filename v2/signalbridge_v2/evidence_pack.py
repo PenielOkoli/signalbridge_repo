@@ -7,7 +7,7 @@ from decimal import Decimal, InvalidOperation
 
 from . import fundamentals as fund
 from .research import ACTIVE
-from .asset_class import category
+from .asset_class import supported
 from .telemetry import CORE
 
 DAY = 86400000
@@ -49,7 +49,7 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
     at = report['as_of']
     x = report['instrument']
     blockers = []
-    group=category(x)
+    group=supported(x,at)
     if group!='Crypto':
         blockers.append(group+' · outside reviewed crypto list')
     if history:
@@ -94,7 +94,7 @@ def build(report, headlines, pulse, previous, now, history, expires, root=fund.R
         previous.get('instrument',{}).get(k)==x[k] for k in ('symbol','kind','venue')):
         prior=select(previous,'as_of score risk completeness direction')
     packet=dict(schema=1,asset_class=group,scan=select(report,'as_of event config version status direction score risk completeness missing support contrary rejected invalidation'),
-        market=select(x,'symbol venue kind source received last turnover oi funding interval'),
+        market=select(x,'symbol venue kind source received last turnover oi funding interval corroboration'),
         metrics=metrics,technical=frames,previous=prior,review=review(metrics,frames),
         hype=select(report.get('hype') or {},'level score available'),
         unverified_headlines=news,unverified_coingecko=asset,identity=reason,
